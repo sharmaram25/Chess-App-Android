@@ -1,0 +1,714 @@
+package app.ivory.chess.ui.game
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
+import app.ivory.chess.data.SideChoice
+import app.ivory.chess.domain.bot.Difficulty
+import app.ivory.chess.domain.engine.Piece
+import app.ivory.chess.ui.board.PieceGlyph
+import app.ivory.chess.ui.board.PieceSilhouette
+import app.ivory.chess.ui.board.drawPiece
+import app.ivory.chess.ui.components.IconAction
+import app.ivory.chess.ui.components.IvoryIcons
+import app.ivory.chess.ui.components.PrimaryButton
+import app.ivory.chess.ui.components.SecondaryButton
+import app.ivory.chess.ui.components.ThinkingDots
+import app.ivory.chess.ui.components.pressable
+import app.ivory.chess.ui.theme.BoardTheme
+import app.ivory.chess.ui.theme.Ivory
+
+// ------------------------------------------------------------------------------------------------
+// Player card
+// ------------------------------------------------------------------------------------------------
+
+/**
+ * One player. The card of the player to move rises: a raised surface, an accent edge and a
+ * breathing dot. The waiting player's card recedes. Together with the light on the board frame,
+ * this tells you whose move it is without ever moving the board.
+ */
+@Composable
+fun PlayerCard(info: PlayerInfo?, modifier: Modifier = Modifier) {
+    if (info == null) return
+    val colors = Ivory.colors
+    val active by animateFloatAsState(if (info.isTurn) 1f else 0f, tween(420, easing = FastOutSlowInEasing), label = "active")
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(62.dp)
+            .graphicsLayer {
+                val s = 0.985f + 0.015f * active
+                scaleX = s
+                scaleY = s
+            }
+            .drawBehind {
+                if (active > 0f) {
+                    val radius = CornerRadius(18.dp.toPx())
+                    drawRoundRect(colors.surface.copy(alpha = active), cornerRadius = radius)
+                    drawRoundRect(
+                        Brush.horizontalGradient(listOf(colors.accent.copy(alpha = 0.6f * active), colors.accent.copy(alpha = 0.06f * active))),
+                        cornerRadius = radius,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+            }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(info, active)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).graphicsLayer { alpha = 0.6f + 0.4f * active }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    info.name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                AnimatedVisibility(
+                    visible = info.inCheck,
+                    enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.7f),
+                    exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.7f),
+                ) {
+                    Text(
+                        "Check",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.danger,
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.danger.copy(alpha = 0.14f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = info.isThinking,
+                    enter = fadeIn(tween(200)) + expandHorizontally(),
+                    exit = fadeOut(tween(160)) + shrinkHorizontally(),
+                ) {
+                    ThinkingDots(colors.accent, Modifier.padding(start = 10.dp))
+                }
+            }
+            Spacer(Modifier.height(3.dp))
+            if (info.captured.isEmpty()) {
+                Text(info.detail, style = MaterialTheme.typography.bodySmall, color = colors.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                CapturedRow(info.captured, info.advantage)
+            }
+        }
+        TurnDot(active)
+    }
+}
+
+@Composable
+private fun Avatar(info: PlayerInfo, active: Float) {
+    val colors = Ivory.colors
+    Box(
+        Modifier
+            .size(42.dp)
+            .drawBehind {
+                if (active > 0f) {
+                    drawCircle(
+                        Brush.radialGradient(listOf(colors.accent.copy(alpha = 0.38f * active), Color.Transparent)),
+                        radius = size.minDimension * 0.82f,
+                    )
+                }
+            }
+            .clip(CircleShape)
+            .background(
+                // Contrast the disc with the piece it holds.
+                if (info.color == Piece.BLACK) Brush.verticalGradient(listOf(Color(0xFFF4EEE2), Color(0xFFD7CCB8)))
+                else Brush.verticalGradient(listOf(Color(0xFF3A404C), Color(0xFF1B1F27))),
+            )
+            .border(1.5.dp, lerp(colors.hairline, colors.accent, active), CircleShape)
+            .padding(5.dp),
+    ) {
+        PieceGlyph(Piece.of(info.color, info.avatarType), Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun TurnDot(active: Float) {
+    val colors = Ivory.colors
+    val transition = rememberInfiniteTransition(label = "turnDot")
+    val breathe by transition.animateFloat(0.55f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "breathe")
+    Canvas(Modifier.size(16.dp)) {
+        if (active <= 0.01f) return@Canvas
+        drawCircle(colors.accent.copy(alpha = 0.25f * active * breathe), radius = size.minDimension / 2 * (0.75f + 0.25f * breathe))
+        drawCircle(colors.accent.copy(alpha = active), radius = size.minDimension * 0.2f)
+    }
+}
+
+@Composable
+private fun CapturedRow(captured: List<Int>, advantage: Int) {
+    val colors = Ivory.colors
+    Row(Modifier.height(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        captured.groupBy { Piece.type(it) }.values.forEachIndexed { gi, group ->
+            // Same-type pieces overlap like a fanned hand; groups are spaced apart.
+            Box(Modifier.padding(start = if (gi == 0) 0.dp else 4.dp).width(16.dp + 7.dp * (group.size - 1)).height(16.dp)) {
+                group.forEachIndexed { i, p ->
+                    PieceSilhouette(
+                        p,
+                        if (Piece.color(p) == Piece.WHITE) colors.textSecondary else colors.textTertiary,
+                        Modifier.padding(start = 7.dp * i).size(16.dp),
+                    )
+                }
+            }
+        }
+        AnimatedContent(
+            advantage,
+            transitionSpec = { (fadeIn(tween(220)) + slideInVertically { it / 2 }) togetherWith fadeOut(tween(150)) },
+            label = "advantage",
+        ) { adv ->
+            if (adv > 0) {
+                Text("+$adv", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Move strip
+// ------------------------------------------------------------------------------------------------
+
+private data class MoveItem(val label: String, val ply: Int)
+
+/** Horizontal move list in a soft tray; edges fade out, the shown move is highlighted. */
+@Composable
+fun MoveStrip(
+    moves: List<String>,
+    viewPly: Int,
+    livePly: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    onLive: () -> Unit = {},
+) {
+    val colors = Ivory.colors
+    val listState = rememberLazyListState()
+    fun itemIndexFor(ply: Int): Int = if (ply <= 0) 0 else ((ply - 1) / 2) * 3 + 1 + (ply - 1) % 2
+    LaunchedEffect(viewPly, moves.size) {
+        if (moves.isNotEmpty()) listState.animateScrollToItem((itemIndexFor(viewPly) - 3).coerceAtLeast(0))
+    }
+    val reviewing = viewPly != livePly
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceSunken.copy(alpha = if (colors.isDark) 0.55f else 0.6f)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                // Fade the edges by erasing content, so the tray colour shows through cleanly.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val w = 22.dp.toPx()
+                    drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), endX = w), size = Size(w, size.height), blendMode = BlendMode.DstOut)
+                    drawRect(
+                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = size.width - w, endX = size.width),
+                        topLeft = Offset(size.width - w, 0f), size = Size(w, size.height), blendMode = BlendMode.DstOut,
+                    )
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (moves.isEmpty()) {
+                Text(
+                    "Moves will appear here",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textTertiary,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                return@Box
+            }
+            val items = remember(moves) {
+                buildList {
+                    for (i in moves.indices step 2) {
+                        add(MoveItem("${i / 2 + 1}.", -1))
+                        add(MoveItem(moves[i], i + 1))
+                        add(if (i + 1 < moves.size) MoveItem(moves[i + 1], i + 2) else MoveItem("", -2))
+                    }
+                }
+            }
+            LazyRow(
+                state = listState,
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                itemsIndexed(items, key = { index, _ -> index }) { _, item ->
+                    when (item.ply) {
+                        -1 -> Text(
+                            item.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textTertiary,
+                            modifier = Modifier.padding(start = 8.dp, end = 2.dp),
+                        )
+                        -2 -> Spacer(Modifier.width(1.dp))
+                        else -> MoveChip(item, active = item.ply == viewPly, future = item.ply > viewPly, isNewest = item.ply == livePly, onSelect = onSelect)
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = reviewing,
+            enter = fadeIn(tween(180)) + expandHorizontally(),
+            exit = fadeOut(tween(140)) + shrinkHorizontally(),
+        ) {
+            Text(
+                "Live",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onAccent,
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.accent)
+                    .pressable(onClick = onLive)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoveChip(item: MoveItem, active: Boolean, future: Boolean, isNewest: Boolean, onSelect: (Int) -> Unit) {
+    val colors = Ivory.colors
+    val bg by animateColorAsState(if (active) colors.accentSoft else Color.Transparent, tween(200), label = "chip")
+    val fg by animateColorAsState(
+        when {
+            active -> colors.accent
+            future -> colors.textTertiary
+            else -> colors.textPrimary
+        },
+        tween(200), label = "chipText",
+    )
+    val motion = app.ivory.chess.ui.theme.LocalMotionEnabled.current
+    val appear = remember { Animatable(if (isNewest && motion) 0f else 1f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 500f)) }
+    Text(
+        item.label,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+        color = fg,
+        modifier = Modifier
+            .graphicsLayer {
+                alpha = appear.value
+                translationY = (1f - appear.value) * 10.dp.toPx()
+            }
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .pressable(pressedScale = 0.92f) { onSelect(item.ply) }
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+    )
+}
+
+// ------------------------------------------------------------------------------------------------
+// Action bar
+// ------------------------------------------------------------------------------------------------
+
+@Composable
+fun ActionBar(
+    state: GameUiState,
+    actions: GameActions,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Ivory.colors
+    Row(
+        modifier
+            .shadow(18.dp, RoundedCornerShape(50), ambientColor = colors.shadow, spotColor = colors.shadow)
+            .clip(RoundedCornerShape(50))
+            .background(colors.surfaceRaised)
+            .border(1.dp, colors.hairline, RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        IconAction(IvoryIcons.Undo, "Undo", enabled = state.canUndo, size = 48.dp, onClick = actions::undo)
+        IconAction(IvoryIcons.Redo, "Redo", enabled = state.canRedo, size = 48.dp, onClick = actions::redo)
+        IconAction(IvoryIcons.Bulb, "Hint", enabled = state.canHint, active = state.hintLoading, size = 48.dp, onClick = actions::requestHint)
+        IconAction(IvoryIcons.Flip, "Flip board", size = 48.dp, onClick = actions::flipBoard)
+        Box(Modifier.width(1.dp).height(24.dp).background(colors.hairline))
+        IconAction(IvoryIcons.More, "More", size = 48.dp, onClick = onMore)
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Game over card
+// ------------------------------------------------------------------------------------------------
+
+@Composable
+fun SummaryCard(
+    summary: GameSummary,
+    onRematch: () -> Unit,
+    onNewGame: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Ivory.colors
+    val accent = when (summary.outcome) {
+        Outcome.WIN -> colors.accent
+        Outcome.LOSS -> colors.danger
+        Outcome.DRAW, Outcome.NEUTRAL -> colors.textSecondary
+    }
+    val shine = rememberInfiniteTransition(label = "shine")
+    val sweep by shine.animateFloat(-0.3f, 1.3f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "sweep")
+    Column(
+        modifier
+            .fillMaxWidth()
+            .shadow(36.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black, spotColor = Color.Black)
+            .clip(RoundedCornerShape(30.dp))
+            .background(colors.glass)
+            .drawBehind {
+                // Frosted glass: a soft bloom in the outcome colour and a slow specular sweep.
+                val bloomCenter = Offset(size.width * 0.5f, 0f)
+                val bloomRadius = size.width * 0.75f
+                drawCircle(
+                    Brush.radialGradient(listOf(accent.copy(alpha = 0.26f), Color.Transparent), center = bloomCenter, radius = bloomRadius),
+                    radius = bloomRadius, center = bloomCenter,
+                )
+                val x = size.width * sweep
+                drawRect(
+                    Brush.linearGradient(
+                        listOf(Color.Transparent, Color.White.copy(alpha = if (colors.isDark) 0.06f else 0.22f), Color.Transparent),
+                        start = Offset(x - 120f, 0f), end = Offset(x + 120f, size.height),
+                    ),
+                )
+            }
+            .border(1.dp, Brush.verticalGradient(listOf(colors.glassBorder, Color.Transparent)), RoundedCornerShape(30.dp))
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            IconAction(IvoryIcons.Close, "Close", Modifier.align(Alignment.TopEnd), size = 36.dp, onClick = onClose)
+            Column(Modifier.align(Alignment.Center).padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(IvoryIcons.Sparkle, null, tint = accent, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(summary.title, style = MaterialTheme.typography.displaySmall, color = colors.textPrimary)
+                Spacer(Modifier.height(2.dp))
+                Text(summary.subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, textAlign = TextAlign.Center)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(colors.surfaceSunken.copy(alpha = 0.6f))
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            Stat("${summary.moves}", "Moves")
+            Stat("${summary.captures}", "Captures")
+            Stat("${summary.checks}", "Checks")
+            Stat(formatDuration(summary.durationSeconds), "Time")
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("New game", Modifier.weight(1f), onClick = onNewGame)
+            PrimaryButton("Rematch", Modifier.weight(1f), icon = IvoryIcons.Rematch, onClick = onRematch)
+        }
+    }
+}
+
+@Composable
+private fun Stat(value: String, label: String) {
+    val colors = Ivory.colors
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = colors.textPrimary)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
+    }
+}
+
+private fun formatDuration(seconds: Long): String = "%d:%02d".format(seconds / 60, seconds % 60)
+
+// ------------------------------------------------------------------------------------------------
+// Title ladder (difficulty)
+// ------------------------------------------------------------------------------------------------
+
+private val RankInset = 3.dp
+
+/**
+ * Difficulty as a ladder of chess titles: a rank of board squares holding Pawn to King.
+ * Tap a square or scrub across it; the chosen piece rises off its square. Pieces live in their
+ * own unclipped layer with headroom above the rank, and the highlight is inset inside its cell,
+ * so nothing is ever cut off.
+ */
+@Composable
+fun TitleLadder(selected: Difficulty, theme: BoardTheme, onSelect: (Difficulty) -> Unit, modifier: Modifier = Modifier) {
+    val colors = Ivory.colors
+    val tiers = Difficulty.entries
+    val current by rememberUpdatedState(selected)
+    val select by rememberUpdatedState(onSelect)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val inner = maxWidth - RankInset * 2
+        val cell = inner / tiers.size
+        val cellHeight = min(cell, 76.dp)
+        val headroom = 18.dp
+        val density = LocalDensity.current
+        val cellPx = with(density) { cell.toPx() }
+        val insetPx = with(density) { RankInset.toPx() }
+        val highlight by animateDpAsState(cell * selected.ordinal, spring(dampingRatio = 0.74f, stiffness = 480f), label = "ladderX")
+        fun pick(x: Float) {
+            val i = ((x - insetPx) / cellPx).toInt().coerceIn(0, tiers.lastIndex)
+            if (tiers[i] != current) select(tiers[i])
+        }
+        Column {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(cellHeight + RankInset * 2 + headroom)
+                    .pointerInput(cellPx) { detectTapGestures { pick(it.x) } }
+                    .pointerInput(cellPx) {
+                        detectHorizontalDragGestures(onDragStart = { pick(it.x) }) { change, _ -> pick(change.position.x) }
+                    },
+            ) {
+                // The rank: a framed strip of alternating squares.
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(cellHeight + RankInset * 2)
+                        .shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(theme.frame)
+                        .padding(RankInset)
+                        .clip(RoundedCornerShape(13.dp)),
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val w = size.width / tiers.size
+                        tiers.indices.forEach { i ->
+                            drawRect(if (i % 2 == 0) theme.light else theme.dark, Offset(i * w, 0f), Size(w, size.height))
+                        }
+                        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Black.copy(alpha = 0.10f))))
+                    }
+                    // Glow under the chosen title, inset so it never meets the rounded ends.
+                    Canvas(
+                        Modifier
+                            .offset { IntOffset(highlight.roundToPx(), 0) }
+                            .width(cell)
+                            .fillMaxHeight(),
+                    ) {
+                        val inset = 4.dp.toPx()
+                        val box = Size(size.width - inset * 2, size.height - inset * 2)
+                        val radius = CornerRadius(10.dp.toPx())
+                        drawRoundRect(
+                            Brush.radialGradient(listOf(colors.accent.copy(alpha = 0.5f), colors.accent.copy(alpha = 0.1f), Color.Transparent)),
+                            topLeft = Offset(inset, inset), size = box, cornerRadius = radius,
+                        )
+                        drawRoundRect(colors.accent, topLeft = Offset(inset, inset), size = box, cornerRadius = radius, style = Stroke(width = 2.dp.toPx()))
+                    }
+                }
+                // Pieces, unclipped, standing on the rank.
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(RankInset)
+                        .height(cellHeight),
+                ) {
+                    tiers.forEach { tier ->
+                        val lift by animateFloatAsState(if (tier == selected) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 420f), label = "lift")
+                        Canvas(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(8.dp)
+                                .graphicsLayer {
+                                    val scale = 0.9f + 0.16f * lift
+                                    scaleX = scale
+                                    scaleY = scale
+                                    transformOrigin = TransformOrigin(0.5f, 1f)
+                                    translationY = -headroom.toPx() * 0.75f * lift
+                                    alpha = 0.55f + 0.45f * lift
+                                },
+                        ) { drawPiece(Piece.of(Piece.WHITE, tier.pieceType), lift = lift * 0.8f) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = RankInset)) {
+                tiers.forEach { tier ->
+                    val tint by animateColorAsState(if (tier == selected) colors.accent else colors.textTertiary, tween(200), label = "abbr")
+                    Text(
+                        tier.shortLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
+                        color = tint,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StrengthMeter(level: Int, modifier: Modifier = Modifier) {
+    val colors = Ivory.colors
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+        for (i in 1..5) {
+            val on by animateFloatAsState(if (i <= level) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "bar$i")
+            Box(
+                Modifier
+                    .width(5.dp)
+                    .height((6 + i * 3).dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.textTertiary.copy(alpha = 0.3f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleY = on
+                            transformOrigin = TransformOrigin(0.5f, 1f)
+                        }
+                        .background(colors.accent),
+                )
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Side tiles
+// ------------------------------------------------------------------------------------------------
+
+@Composable
+fun SideTiles(selected: SideChoice, onSelect: (SideChoice) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SideChoice.entries.forEach { side ->
+            SideTile(side, side == selected, Modifier.weight(1f)) { onSelect(side) }
+        }
+    }
+}
+
+@Composable
+private fun SideTile(side: SideChoice, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = Ivory.colors
+    val on by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.65f, stiffness = 450f), label = "side")
+    Column(
+        modifier
+            .shadow((2 + 10 * on).dp, RoundedCornerShape(20.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
+            .clip(RoundedCornerShape(20.dp))
+            .background(lerp(colors.surface, colors.surfaceRaised, on))
+            .border(if (selected) 1.5.dp else 1.dp, lerp(colors.hairline, colors.accent, on), RoundedCornerShape(20.dp))
+            .pressable(onClick = onClick)
+            .padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.35f)
+                .graphicsLayer {
+                    translationY = -4.dp.toPx() * on
+                    val s = 0.92f + 0.08f * on
+                    scaleX = s
+                    scaleY = s
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            when (side) {
+                SideChoice.WHITE -> PieceGlyph(Piece.of(Piece.WHITE, Piece.KING), Modifier.fillMaxSize(), shadow = true)
+                SideChoice.BLACK -> PieceGlyph(Piece.of(Piece.BLACK, Piece.KING), Modifier.fillMaxSize(), shadow = true)
+                SideChoice.RANDOM -> Box(Modifier.fillMaxSize()) {
+                    PieceGlyph(
+                        Piece.of(Piece.BLACK, Piece.KING),
+                        Modifier.fillMaxSize().graphicsLayer { translationX = 12.dp.toPx(); scaleX = 0.86f; scaleY = 0.86f },
+                        shadow = true,
+                    )
+                    PieceGlyph(
+                        Piece.of(Piece.WHITE, Piece.KING),
+                        Modifier.fillMaxSize().graphicsLayer { translationX = -12.dp.toPx(); scaleX = 0.86f; scaleY = 0.86f },
+                        shadow = true,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(side.label, style = MaterialTheme.typography.labelLarge, color = lerp(colors.textSecondary, colors.textPrimary, on))
+    }
+}

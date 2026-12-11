@@ -1,0 +1,144 @@
+package app.ivory.chess.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import app.ivory.chess.data.Settings
+import app.ivory.chess.data.ThemeMode
+import app.ivory.chess.domain.bot.Difficulty
+import app.ivory.chess.domain.engine.Piece
+import app.ivory.chess.ui.board.PieceGlyph
+import app.ivory.chess.ui.components.IvoryCard
+import app.ivory.chess.ui.components.PageScaffold
+import app.ivory.chess.ui.components.SectionLabel
+import app.ivory.chess.ui.components.SegmentedControl
+import app.ivory.chess.ui.components.ThemeSwatch
+import app.ivory.chess.ui.components.ToggleRow
+import app.ivory.chess.ui.components.entrance
+import app.ivory.chess.ui.theme.BoardThemes
+import app.ivory.chess.ui.theme.Ivory
+
+@Composable
+fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit, onBack: () -> Unit) {
+    val colors = Ivory.colors
+    PageScaffold(title = "Settings", onBack = onBack) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                Spacer(Modifier.height(8.dp))
+                SectionLabel("Appearance", Modifier.entrance(0))
+                IvoryCard(Modifier.fillMaxWidth().entrance(1)) {
+                    Text("Theme", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                    Spacer(Modifier.height(10.dp))
+                    SegmentedControl(
+                        options = ThemeMode.entries.map { it.label },
+                        selectedIndex = settings.themeMode.ordinal,
+                        onSelect = { i -> update { it.copy(themeMode = ThemeMode.entries[i]) } },
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Text("Board", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BoardThemes.all.forEach { t ->
+                            ThemeSwatch(t, selected = t.id == settings.boardThemeId, modifier = Modifier.weight(1f)) {
+                                update { it.copy(boardThemeId = t.id) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ToggleRow("Coordinates", settings.showCoordinates, "Files and ranks in the board corners") {
+                        update { it.copy(showCoordinates = !it.showCoordinates) }
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                SectionLabel("Play", Modifier.entrance(2))
+                IvoryCard(Modifier.fillMaxWidth().entrance(3)) {
+                    ToggleRow("Show legal moves", settings.showLegalMoves, "Dots and corner marks where a piece can go") {
+                        update { it.copy(showLegalMoves = !it.showLegalMoves) }
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                SectionLabel("Sound & touch", Modifier.entrance(4))
+                IvoryCard(Modifier.fillMaxWidth().entrance(5)) {
+                    ToggleRow("Sound effects", settings.soundOn, "Wooden clicks, captures, checks and chimes") {
+                        update { it.copy(soundOn = !it.soundOn) }
+                    }
+                    ToggleRow("Haptics", settings.hapticsOn, "Taps, moves, checks and dragging over squares") {
+                        update { it.copy(hapticsOn = !it.hapticsOn) }
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                SectionLabel("Your record", Modifier.entrance(6))
+                IvoryCard(Modifier.fillMaxWidth().entrance(7)) {
+                    Difficulty.entries.forEachIndexed { i, d ->
+                        if (i > 0) Spacer(Modifier.height(10.dp))
+                        RecordRow(d, settings)
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                SectionLabel("About", Modifier.entrance(8))
+                IvoryCard(Modifier.fillMaxWidth().entrance(9)) {
+                    Text("Ivory Chess 1.0", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                    Text("Created by Ram Sharma", style = MaterialTheme.typography.labelMedium, color = colors.accent)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "A self-contained engine: legal move generation verified by perft, alpha-beta search with a " +
+                            "transposition table, quiescence and iterative deepening, and an opening book. Everything runs on your phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Open source under the MIT License.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                    )
+                }
+                Spacer(Modifier.height(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordRow(d: Difficulty, settings: Settings) {
+    val colors = Ivory.colors
+    val r = settings.record(d)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(colors.surfaceSunken).padding(4.dp)) {
+            PieceGlyph(Piece.of(Piece.WHITE, d.pieceType), Modifier.size(26.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(d.label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
+        Text(
+            if (r.games == 0) "No games" else r.toString(),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (r.games == 0) colors.textTertiary else colors.textSecondary,
+        )
+    }
+}

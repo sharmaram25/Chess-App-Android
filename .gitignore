@@ -1,0 +1,20 @@
+# Gradle / build output
+.gradle/
+.kotlin/
+build/
+/app/build/
+.externalNativeBuild/
+.cxx/
+/captures/
+
+# Local machine configuration
+/local.properties
+*.iml
+/.idea/
+.DS_Store
+
+# Release artifacts are published on GitHub Releases, not committed
+*.apk
+*.aab
+*.jks
+*.keystore

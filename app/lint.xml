@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Adaptive icons live in -v26 deliberately: the unversioned folder breaks the debug/Paparazzi resource pipeline. -->
+    <issue id="ObsoleteSdkInt" severity="ignore" />
+    <!-- Dependency versions are pinned to the locally cached, verified toolchain. -->
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+</lint>
