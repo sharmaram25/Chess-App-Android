@@ -1,6 +1,7 @@
 package app.ivory.chess.ui.board
 
 import androidx.compose.runtime.Immutable
+import app.ivory.chess.domain.analysis.MoveQuality
 import app.ivory.chess.domain.engine.Move
 import app.ivory.chess.domain.engine.Position
 import kotlin.math.abs
@@ -9,9 +10,21 @@ import kotlin.math.abs
 @Immutable
 data class BoardPiece(val id: Long, val piece: Int, val square: Int)
 
-/** An arrow drawn on the board (lessons). */
+enum class ArrowKind {
+    /** Lessons and hints: the warm accent. */
+    ACCENT,
+
+    /** Game review: the engine's preferred move, in the colour of a best move. */
+    BEST,
+}
+
+/** An arrow drawn on the board. */
 @Immutable
-data class BoardArrow(val from: Int, val to: Int)
+data class BoardArrow(val from: Int, val to: Int, val kind: ArrowKind = ArrowKind.ACCENT)
+
+/** A move-quality badge pinned to the corner of a square (game review). */
+@Immutable
+data class SquareBadge(val square: Int, val quality: MoveQuality)
 
 @Immutable
 data class PromotionRequest(val from: Int, val to: Int, val color: Int)
@@ -40,6 +53,9 @@ data class BoardState(
     /** Squares to flash as correct/incorrect feedback (lessons). */
     val goodSquare: Int? = null,
     val badSquare: Int? = null,
+    /** White's share of the evaluation gauge in the frame (0..1), or null to hide the gauge. */
+    val evalGauge: Float? = null,
+    val badge: SquareBadge? = null,
 )
 
 /**

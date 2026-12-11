@@ -24,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -81,8 +82,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.SizeTransform
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import app.ivory.chess.data.SideChoice
+import app.ivory.chess.domain.analysis.MoveQuality
 import app.ivory.chess.domain.bot.Difficulty
+import app.ivory.chess.ui.board.symbol
+import app.ivory.chess.ui.board.tint
+import app.ivory.chess.ui.components.RepeatIconAction
 import app.ivory.chess.domain.engine.Piece
 import app.ivory.chess.ui.board.PieceGlyph
 import app.ivory.chess.ui.board.PieceSilhouette
@@ -106,14 +114,15 @@ import app.ivory.chess.ui.theme.Ivory
  * this tells you whose move it is without ever moving the board.
  */
 @Composable
-fun PlayerCard(info: PlayerInfo?, modifier: Modifier = Modifier) {
+fun PlayerCard(info: PlayerInfo?, modifier: Modifier = Modifier, compact: Boolean = false) {
     if (info == null) return
     val colors = Ivory.colors
     val active by animateFloatAsState(if (info.isTurn) 1f else 0f, tween(420, easing = FastOutSlowInEasing), label = "active")
+    val height by animateDpAsState(if (compact) PlayerCardCompactHeight else PlayerCardHeight, spring(dampingRatio = 0.9f, stiffness = 300f), label = "cardHeight")
     Row(
         modifier
             .fillMaxWidth()
-            .height(62.dp)
+            .height(height)
             .graphicsLayer {
                 val s = 0.985f + 0.015f * active
                 scaleX = s
@@ -133,7 +142,7 @@ fun PlayerCard(info: PlayerInfo?, modifier: Modifier = Modifier) {
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(info, active)
+        Avatar(info, active, if (compact) 34.dp else 42.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).graphicsLayer { alpha = 0.6f + 0.4f * active }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -169,7 +178,7 @@ fun PlayerCard(info: PlayerInfo?, modifier: Modifier = Modifier) {
                     ThinkingDots(colors.accent, Modifier.padding(start = 10.dp))
                 }
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(if (compact) 1.dp else 3.dp))
             if (info.captured.isEmpty()) {
                 Text(info.detail, style = MaterialTheme.typography.bodySmall, color = colors.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else {
@@ -180,12 +189,16 @@ fun PlayerCard(info: PlayerInfo?, modifier: Modifier = Modifier) {
     }
 }
 
+/** Height of a player card; compact cards give height back to the board on short screens. */
+val PlayerCardHeight = 62.dp
+val PlayerCardCompactHeight = 48.dp
+
 @Composable
-private fun Avatar(info: PlayerInfo, active: Float) {
+private fun Avatar(info: PlayerInfo, active: Float, diameter: androidx.compose.ui.unit.Dp) {
     val colors = Ivory.colors
     Box(
         Modifier
-            .size(42.dp)
+            .size(diameter)
             .drawBehind {
                 if (active > 0f) {
                     drawCircle(
@@ -262,6 +275,9 @@ fun MoveStrip(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     onLive: () -> Unit = {},
+    /** Review verdicts (index = ply - 1); errors are coloured and annotated. */
+    qualities: List<MoveQuality> = emptyList(),
+    finished: Boolean = false,
 ) {
     val colors = Ivory.colors
     val listState = rememberLazyListState()
@@ -328,7 +344,14 @@ fun MoveStrip(
                             modifier = Modifier.padding(start = 8.dp, end = 2.dp),
                         )
                         -2 -> Spacer(Modifier.width(1.dp))
-                        else -> MoveChip(item, active = item.ply == viewPly, future = item.ply > viewPly, isNewest = item.ply == livePly, onSelect = onSelect)
+                        else -> MoveChip(
+                            item,
+                            active = item.ply == viewPly,
+                            future = item.ply > viewPly,
+                            isNewest = item.ply == livePly,
+                            quality = qualities.getOrNull(item.ply - 1),
+                            onSelect = onSelect,
+                        )
                     }
                 }
             }
@@ -339,7 +362,7 @@ fun MoveStrip(
             exit = fadeOut(tween(140)) + shrinkHorizontally(),
         ) {
             Text(
-                "Live",
+                if (finished) "Final" else "Live",
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onAccent,
                 modifier = Modifier
@@ -354,11 +377,21 @@ fun MoveStrip(
 }
 
 @Composable
-private fun MoveChip(item: MoveItem, active: Boolean, future: Boolean, isNewest: Boolean, onSelect: (Int) -> Unit) {
+private fun MoveChip(item: MoveItem, active: Boolean, future: Boolean, isNewest: Boolean, quality: MoveQuality?, onSelect: (Int) -> Unit) {
     val colors = Ivory.colors
-    val bg by animateColorAsState(if (active) colors.accentSoft else Color.Transparent, tween(200), label = "chip")
+    // Errors wear their colour: a scoresheet you can read at a glance.
+    val flagged = quality?.isError == true
+    val bg by animateColorAsState(
+        when {
+            active && flagged -> quality!!.tint.copy(alpha = 0.2f)
+            active -> colors.accentSoft
+            else -> Color.Transparent
+        },
+        tween(200), label = "chip",
+    )
     val fg by animateColorAsState(
         when {
+            flagged -> quality!!.tint.copy(alpha = if (future) 0.6f else 1f)
             active -> colors.accent
             future -> colors.textTertiary
             else -> colors.textPrimary
@@ -369,7 +402,7 @@ private fun MoveChip(item: MoveItem, active: Boolean, future: Boolean, isNewest:
     val appear = remember { Animatable(if (isNewest && motion) 0f else 1f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 500f)) }
     Text(
-        item.label,
+        if (flagged) item.label + quality!!.symbol else item.label,
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
         color = fg,
         modifier = Modifier
@@ -406,10 +439,31 @@ fun ActionBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        IconAction(IvoryIcons.Undo, "Undo", enabled = state.canUndo, size = 48.dp, onClick = actions::undo)
-        IconAction(IvoryIcons.Redo, "Redo", enabled = state.canRedo, size = 48.dp, onClick = actions::redo)
-        IconAction(IvoryIcons.Bulb, "Hint", enabled = state.canHint, active = state.hintLoading, size = 48.dp, onClick = actions::requestHint)
-        IconAction(IvoryIcons.Flip, "Flip board", size = 48.dp, onClick = actions::flipBoard)
+        // Playing: take-backs and hints. Finished: the bar turns into the review's transport.
+        AnimatedContent(
+            targetState = state.phase == Phase.FINISHED,
+            transitionSpec = {
+                (fadeIn(tween(220, delayMillis = 60)) + scaleIn(initialScale = 0.9f)) togetherWith
+                    (fadeOut(tween(120)) + scaleOut(targetScale = 0.9f)) using SizeTransform(clip = false)
+            },
+            label = "actionBar",
+        ) { finished ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (finished) {
+                    val atStart = state.viewPly <= 0
+                    val atEnd = state.viewPly >= state.livePly
+                    IconAction(IvoryIcons.First, "First move", enabled = !atStart, size = 48.dp) { actions.reviewPly(0) }
+                    RepeatIconAction(IvoryIcons.ChevronLeft, "Previous move", enabled = !atStart, size = 48.dp) { actions.stepReview(-1) }
+                    RepeatIconAction(IvoryIcons.ChevronRight, "Next move", enabled = !atEnd, size = 48.dp) { actions.stepReview(1) }
+                    IconAction(IvoryIcons.Last, "Final position", enabled = !atEnd, size = 48.dp) { actions.reviewPly(state.livePly) }
+                } else {
+                    IconAction(IvoryIcons.Undo, "Undo", enabled = state.canUndo, size = 48.dp, onClick = actions::undo)
+                    IconAction(IvoryIcons.Redo, "Redo", enabled = state.canRedo, size = 48.dp, onClick = actions::redo)
+                    IconAction(IvoryIcons.Bulb, "Hint", enabled = state.canHint, active = state.hintLoading, size = 48.dp, onClick = actions::requestHint)
+                }
+                IconAction(IvoryIcons.Flip, "Flip board", size = 48.dp, onClick = actions::flipBoard)
+            }
+        }
         Box(Modifier.width(1.dp).height(24.dp).background(colors.hairline))
         IconAction(IvoryIcons.More, "More", size = 48.dp, onClick = onMore)
     }
@@ -426,6 +480,8 @@ fun SummaryCard(
     onNewGame: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    review: ReviewUi? = null,
+    onReview: (Int) -> Unit = {},
 ) {
     val colors = Ivory.colors
     val accent = when (summary.outcome) {
@@ -440,7 +496,9 @@ fun SummaryCard(
             .fillMaxWidth()
             .shadow(36.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black, spotColor = Color.Black)
             .clip(RoundedCornerShape(30.dp))
-            .background(colors.glass)
+            .background(colors.surface.copy(alpha = 0.97f))
+            // Swallow taps so they don't reach the scrim behind the card.
+            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
             .drawBehind {
                 // Frosted glass: a soft bloom in the outcome colour and a slow specular sweep.
                 val bloomCenter = Offset(size.width * 0.5f, 0f)
@@ -458,38 +516,76 @@ fun SummaryCard(
                 )
             }
             .border(1.dp, Brush.verticalGradient(listOf(colors.glassBorder, Color.Transparent)), RoundedCornerShape(30.dp))
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.fillMaxWidth()) {
             IconAction(IvoryIcons.Close, "Close", Modifier.align(Alignment.TopEnd), size = 36.dp, onClick = onClose)
-            Column(Modifier.align(Alignment.Center).padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(IvoryIcons.Sparkle, null, tint = accent, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.height(6.dp))
+            Column(Modifier.align(Alignment.Center).padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                OutcomeEmblem(accent)
+                Spacer(Modifier.height(8.dp))
                 Text(summary.title, style = MaterialTheme.typography.displaySmall, color = colors.textPrimary)
                 Spacer(Modifier.height(2.dp))
                 Text(summary.subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, textAlign = TextAlign.Center)
             }
         }
-        Spacer(Modifier.height(16.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(colors.surfaceSunken.copy(alpha = 0.6f))
-                .padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            Stat("${summary.moves}", "Moves")
-            Stat("${summary.captures}", "Captures")
-            Stat("${summary.checks}", "Checks")
-            Stat(formatDuration(summary.durationSeconds), "Time")
+        Spacer(Modifier.height(14.dp))
+        if (review != null) {
+            ReviewSummary(review, onOpen = onReview)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "${summary.moves} moves  ·  ${summary.captures} captures  ·  ${summary.checks} checks  ·  ${formatDuration(summary.durationSeconds)}",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = colors.textTertiary,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.surfaceSunken.copy(alpha = 0.6f))
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                Stat("${summary.moves}", "Moves")
+                Stat("${summary.captures}", "Captures")
+                Stat("${summary.checks}", "Checks")
+                Stat(formatDuration(summary.durationSeconds), "Time")
+            }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("New game", Modifier.weight(1f), onClick = onNewGame)
             PrimaryButton("Rematch", Modifier.weight(1f), icon = IvoryIcons.Rematch, onClick = onRematch)
         }
+    }
+}
+
+/** A glowing disc in the outcome's colour with a four-point star, gently turning. */
+@Composable
+private fun OutcomeEmblem(accent: Color) {
+    val motion = app.ivory.chess.ui.theme.LocalMotionEnabled.current
+    val appear = remember { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 260f)) }
+    Box(
+        Modifier
+            .size(46.dp)
+            .graphicsLayer {
+                scaleX = 0.4f + 0.6f * appear.value
+                scaleY = 0.4f + 0.6f * appear.value
+                rotationZ = -40f * (1f - appear.value)
+                alpha = appear.value.coerceIn(0f, 1f)
+            }
+            .drawBehind {
+                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent)), radius = size.minDimension * 0.75f)
+                drawCircle(accent.copy(alpha = 0.16f), radius = size.minDimension * 0.42f)
+                drawCircle(accent.copy(alpha = 0.55f), radius = size.minDimension * 0.42f, style = Stroke(1.dp.toPx()))
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(IvoryIcons.Sparkle, null, tint = accent, modifier = Modifier.size(22.dp))
     }
 }
 

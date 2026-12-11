@@ -1,16 +1,24 @@
 package app.ivory.chess.ui.game
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -77,6 +85,7 @@ fun GameScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val view = LocalView.current
     LaunchedEffect(vm) { vm.feedback.collect { feedback.play(it, view) } }
+    LaunchedEffect(vm) { vm.ensureReview() }
     val intro = remember { vm.consumeIntro() }
     GameContent(state, vm, intro, onBack, onNewGame, onSettings)
 }
@@ -133,9 +142,18 @@ fun GameContent(
             actions = { IconAction(IvoryIcons.Gear, "Settings", onClick = onSettings) },
         )
     }
+    val finished = state.phase == Phase.FINISHED
+    // A finished game becomes its own review: coach line and timeline join the page.
+    val reviewMode = finished && state.review != null
     val strip: @Composable () -> Unit = {
-        MoveStrip(state.moves, state.viewPly, state.livePly, actions::reviewPly, onLive = actions::exitReview)
+        MoveStrip(
+            state.moves, state.viewPly, state.livePly, actions::reviewPly,
+            onLive = actions::exitReview,
+            qualities = state.review?.qualities.orEmpty(),
+            finished = finished,
+        )
     }
+    val panel: @Composable () -> Unit = { ReviewPanel(state, onScrub = actions::reviewPly) }
     val bar: @Composable () -> Unit = { ActionBar(state, actions, onMore = { showMore = true }) }
 
     IvoryBackground {
@@ -143,18 +161,26 @@ fun GameContent(
             val screenW = maxWidth
             val screenH = maxHeight
             if (screenW > screenH * 1.05f) {
-                // Landscape: board on the left, everything else on the right.
+                // Landscape: board on the left, everything else on the right (scrolling if it must).
                 val boardSize = min(screenH.value - 24f, screenW.value * 0.56f).dp
                 Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Box(Modifier.size(boardSize)) { board(Modifier.fillMaxSize()) }
                     Column(Modifier.weight(1f).fillMaxSize()) {
                         header()
-                        PlayerCard(state.top)
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            PlayerCard(state.top)
+                            Spacer(Modifier.height(8.dp))
+                            PlayerCard(state.bottom)
+                            Spacer(Modifier.height(12.dp))
+                            AnimatedVisibility(reviewMode, enter = fadeIn(tween(260)) + expandVertically(), exit = fadeOut(tween(160)) + shrinkVertically()) {
+                                Column {
+                                    panel()
+                                    Spacer(Modifier.height(10.dp))
+                                }
+                            }
+                            strip()
+                        }
                         Spacer(Modifier.height(8.dp))
-                        PlayerCard(state.bottom)
-                        Spacer(Modifier.height(12.dp))
-                        strip()
-                        Spacer(Modifier.weight(1f))
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { bar() }
                     }
                 }
@@ -163,22 +189,62 @@ fun GameContent(
                     header()
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         // Board and everything attached to it; spare height splits evenly above and below.
-                        val chrome = 62.dp * 2 + 8.dp * 2 + 14.dp + 44.dp + 24.dp
-                        val boardSize: Dp = min((maxWidth - 24.dp).value, (maxHeight - chrome).value).coerceAtLeast(200f).dp
-                        Column(Modifier.width(boardSize), horizontalAlignment = Alignment.CenterHorizontally) {
-                            PlayerCard(state.top)
+                        val stripBlock = 14.dp + 44.dp
+                        val reviewBlock = 14.dp + 52.dp + 8.dp + ReviewGraphHeight
+                        val widthLimit = maxWidth - 24.dp
+                        fun cards(compact: Boolean) = (if (compact) PlayerCardCompactHeight else PlayerCardHeight) * 2 + 8.dp * 2 + 24.dp
+                        // In review the move list stays only where it costs the board nothing.
+                        val showStrip = !reviewMode || maxHeight - (cards(false) + stripBlock + reviewBlock) >= widthLimit
+                        val extras = (if (showStrip) stripBlock else 0.dp) + (if (reviewMode) reviewBlock else 0.dp)
+                        // On a short screen the player cards slim down before the board does.
+                        val compact = reviewMode && maxHeight - (cards(false) + extras) < widthLimit * 0.9f
+                        val target = minOf(widthLimit, maxHeight - cards(compact) - extras).coerceAtLeast(200.dp)
+                        val boardSize: Dp by animateDpAsState(target, spring(dampingRatio = 0.9f, stiffness = 260f), label = "boardSize")
+                        // Text below the board may be wider than a narrow board, within reason.
+                        val panelWidth = maxOf(boardSize, minOf(widthLimit, 460.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            PlayerCard(state.top, Modifier.width(boardSize), compact = compact)
                             Spacer(Modifier.height(8.dp))
                             board(Modifier.size(boardSize))
                             Spacer(Modifier.height(8.dp))
-                            PlayerCard(state.bottom)
-                            Spacer(Modifier.height(14.dp))
-                            strip()
+                            PlayerCard(state.bottom, Modifier.width(boardSize), compact = compact)
+                            AnimatedVisibility(showStrip, enter = fadeIn(tween(220)) + expandVertically(), exit = fadeOut(tween(140)) + shrinkVertically()) {
+                                Column(Modifier.width(boardSize)) {
+                                    Spacer(Modifier.height(14.dp))
+                                    strip()
+                                }
+                            }
+                            AnimatedVisibility(reviewMode, enter = fadeIn(tween(260, delayMillis = 80)) + expandVertically(), exit = fadeOut(tween(160)) + shrinkVertically()) {
+                                Column(Modifier.width(panelWidth)) {
+                                    Spacer(Modifier.height(14.dp))
+                                    panel()
+                                }
+                            }
                         }
                     }
                     Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp), contentAlignment = Alignment.Center) { bar() }
                 }
             }
         }
+
+        // A win (or a decisive pass & play game) earns a short fall of gold, once per game.
+        val summary = state.summary
+        val decisive = summary != null && (summary.outcome == Outcome.WIN || summary.outcome == Outcome.NEUTRAL)
+        var celebratedFor by remember { mutableStateOf<GameSummary?>(null) }
+        LaunchedEffect(state.showSummary, summary) {
+            if (state.showSummary && decisive && celebratedFor != summary) celebratedFor = summary
+        }
+        // The result card is modal: the page dims behind it, and a tap outside or Back puts it away.
+        BackHandler(enabled = state.showSummary, onBack = actions::dismissSummary)
+        AnimatedVisibility(state.showSummary, enter = fadeIn(tween(320)), exit = fadeOut(tween(220))) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (colors.isDark) 0.42f else 0.26f))
+                    .clickable(remember { MutableInteractionSource() }, indication = null, onClick = actions::dismissSummary),
+            )
+        }
+        celebratedFor?.takeIf { it == summary }?.let { Celebration(key = it) }
 
         // Game-over card floats over the bottom of the screen.
         AnimatedVisibility(
@@ -187,14 +253,17 @@ fun GameContent(
             enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = 300f)) { it / 2 } + fadeIn(tween(260)) + scaleIn(initialScale = 0.92f),
             exit = slideOutVertically(tween(240)) { it / 2 } + fadeOut(tween(200)),
         ) {
-            state.summary?.let { summary ->
+            state.summary?.let { s ->
                 SummaryCard(
-                    summary = summary,
+                    summary = s,
                     onRematch = actions::rematch,
                     onNewGame = { onNewGame(state.mode) },
                     onClose = actions::dismissSummary,
+                    review = state.review,
+                    onReview = actions::openReview,
                     modifier = Modifier
                         .widthIn(max = 520.dp)
+                        .statusBarsPadding()
                         .navigationBarsPadding()
                         .padding(14.dp),
                 )
@@ -235,6 +304,10 @@ fun GameContent(
                     showMore = false
                     actions.showSummary()
                 },
+                onTakeBack = {
+                    showMore = false
+                    actions.undo()
+                },
                 onResign = {
                     showMore = false
                     actions.resign()
@@ -257,6 +330,7 @@ private fun MoreSheetContent(
     state: GameUiState,
     onCopyPgn: () -> Unit,
     onShowSummary: () -> Unit,
+    onTakeBack: () -> Unit,
     onResign: () -> Unit,
     onNewGame: () -> Unit,
     onSettings: () -> Unit,
@@ -284,6 +358,9 @@ private fun MoreSheetContent(
                 Spacer(Modifier.height(12.dp))
                 if (state.summary != null && !state.showSummary) {
                     SheetAction("Show result", IvoryIcons.Sparkle, colors.textPrimary, onShowSummary)
+                }
+                if (state.phase == Phase.FINISHED && state.canUndo) {
+                    SheetAction("Take back last move", IvoryIcons.Undo, colors.textPrimary, onTakeBack)
                 }
                 SheetAction("Copy PGN", IvoryIcons.Copy, colors.textPrimary, onCopyPgn)
                 SheetAction("New game", IvoryIcons.Plus, colors.textPrimary, onNewGame)

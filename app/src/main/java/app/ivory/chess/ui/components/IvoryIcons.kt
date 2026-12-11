@@ -65,7 +65,10 @@ object IvoryIcons {
         "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",
     )
     val Back = icon("back", "m15 18-6-6 6-6")
+    val ChevronLeft = icon("chevronLeft", "m14.5 18-6-6 6-6")
     val ChevronRight = icon("chevronRight", "m9 18 6-6-6-6")
+    val First = icon("first", "M6 6v12", "m17 18-6-6 6-6")
+    val Last = icon("last", "M18 6v12", "m7 6 6 6-6 6")
     val Play = icon("play", "M7 4.5v15l12.5-7.5z")
     val Pause = icon("pause", "M8 5v14", "M16 5v14")
     val Check = icon("check", "M20 6 9 17l-5-5")

@@ -60,4 +60,8 @@ object OpeningBook {
     /** A book reply for a game that began from the standard position, or null when out of book. */
     fun reply(uciHistory: List<String>, random: Random = Random.Default): String? =
         tree[uciHistory.joinToString(" ")]?.random(random)
+
+    /** True when [uci], played after [uciHistory] from the standard start, follows a book line. */
+    fun isBookMove(uciHistory: List<String>, uci: String): Boolean =
+        tree[uciHistory.joinToString(" ")]?.contains(uci) == true
 }

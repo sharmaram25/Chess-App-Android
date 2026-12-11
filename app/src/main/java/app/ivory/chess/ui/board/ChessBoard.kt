@@ -64,6 +64,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +79,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import app.ivory.chess.domain.analysis.MoveQuality
 import app.ivory.chess.domain.engine.Piece
 import app.ivory.chess.domain.engine.Square
 import app.ivory.chess.ui.theme.BoardTheme
@@ -113,6 +120,8 @@ fun ChessBoard(
     turnEdge: TurnEdge = TurnEdge.NONE,
     turnColor: Color = Color(0xFFD9B77E),
     showHints: Boolean = true,
+    /** Expose every square to accessibility services (off for decorative boards). */
+    describeSquares: Boolean = true,
     onSquareTap: (Int) -> Unit = {},
     /** Square under the finger while dragging (null when off the board). */
     onHover: (Int?) -> Unit = {},
@@ -129,6 +138,15 @@ fun ChessBoard(
     val shape = RoundedCornerShape(BoardCorner)
     val topLight by animateFloatAsState(if (turnEdge == TurnEdge.TOP) 1f else 0f, tween(520, easing = FastOutSlowInEasing), label = "topLight")
     val bottomLight by animateFloatAsState(if (turnEdge == TurnEdge.BOTTOM) 1f else 0f, tween(520, easing = FastOutSlowInEasing), label = "bottomLight")
+    // Evaluation gauge in the left frame band: White's share fills from White's edge of the board.
+    val gaugeShown by animateFloatAsState(if (state.evalGauge != null) 1f else 0f, tween(420, easing = FastOutSlowInEasing), label = "gaugeShown")
+    val lastGauge = remember { floatArrayOf(0.5f) }
+    state.evalGauge?.let { lastGauge[0] = it }
+    val gaugeFromBottom by animateFloatAsState(
+        targetValue = if (whiteAtBottom) lastGauge[0] else 1f - lastGauge[0],
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 160f),
+        label = "gauge",
+    )
 
     BoxWithConstraints(
         modifier
@@ -151,6 +169,7 @@ fun ChessBoard(
                 drawFrame(theme)
                 drawTurnLine(topLight, top = true, turnColor)
                 drawTurnLine(bottomLight, top = false, turnColor)
+                drawEvalGauge(gaugeShown, gaugeFromBottom)
             }
             .padding(FrameWidth),
     ) {
@@ -227,7 +246,8 @@ fun ChessBoard(
         }
 
         if (showCoordinates) CoordinatesOverlay(theme, whiteAtBottom, rotation)
-
+        BadgeOverlay(state.badge, whiteAtBottom, rotation)
+        if (describeSquares) SquareSemantics(state, whiteAtBottom, onSquareTap)
 
         PromotionOverlay(
             request = state.promotion,
@@ -340,6 +360,38 @@ private fun DrawScope.drawFrame(theme: BoardTheme) {
         Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.08f to Color.Transparent, 0.92f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.35f)),
         cornerRadius = r,
         style = Stroke(width = 1.5.dp.toPx()),
+    )
+}
+
+/**
+ * An evaluation gauge sunk into the left frame band: a slim track whose ivory part is White's
+ * share of the winning chances, rising from White's side of the board. A notch marks equality.
+ */
+private fun DrawScope.drawEvalGauge(shown: Float, fromBottom: Float) {
+    if (shown <= 0.01f) return
+    val band = FrameWidth.toPx()
+    val x = band / 2f
+    val width = band * 0.66f
+    val top = BoardCorner.toPx() * 0.7f
+    val bottom = size.height - top
+    val length = bottom - top
+    val split = bottom - length * fromBottom.coerceIn(0f, 1f)
+    val cap = StrokeCap.Round
+    // A recessed groove: Black's share is the dark of the groove, White's an ivory inlay.
+    drawLine(Color(0xFF07080B).copy(alpha = 0.92f * shown), Offset(x, top), Offset(x, bottom), width + 1.dp.toPx(), cap)
+    if (split < bottom - 1f) {
+        drawLine(
+            Brush.verticalGradient(listOf(Color(0xFFFFFDF8), Color(0xFFE4DCCB)), startY = split, endY = bottom),
+            Offset(x, split.coerceAtMost(bottom)), Offset(x, bottom), width, cap, alpha = shown,
+        )
+    }
+    // Equality notch, in the accent of the frame's bevel.
+    val mid = top + length / 2f
+    drawLine(Color(0xFF8A919D).copy(alpha = 0.85f * shown), Offset(x - width * 0.75f, mid), Offset(x + width * 0.75f, mid), 1.2.dp.toPx())
+    // A soft glint where the two shares meet, so the eye finds the edge.
+    drawCircle(
+        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.5f * shown), Color.Transparent), center = Offset(x, split), radius = band * 1.3f),
+        radius = band * 1.3f, center = Offset(x, split),
     )
 }
 
@@ -709,12 +761,17 @@ private fun CaptureBurstLayer(fx: CaptureFx?, squarePx: Float) {
 @Composable
 private fun ArrowLayer(arrows: List<BoardArrow>) {
     if (arrows.isEmpty()) return
-    val progress = remember(arrows) { Animatable(0f) }
+    // Arrows draw themselves out from their origin, unless motion is reduced.
+    val motion = app.ivory.chess.ui.theme.LocalMotionEnabled.current
+    val progress = remember(arrows) { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(arrows) { progress.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
     Canvas(Modifier.fillMaxSize()) {
         val sq = size.width / 8f
-        val color = Color(0xE6E0A84E)
         for (a in arrows) {
+            val color = when (a.kind) {
+                ArrowKind.ACCENT -> Color(0xE6E0A84E)
+                ArrowKind.BEST -> MoveQuality.BEST.tint.copy(alpha = 0.86f)
+            }
             val start = squareCenter(a.from, sq)
             val fullEnd = squareCenter(a.to, sq)
             val dir = fullEnd - start
@@ -770,6 +827,100 @@ private fun CoordinatesOverlay(theme: BoardTheme, whiteAtBottom: Boolean, rotati
     }
 }
 
+/**
+ * The review badge, drawn in screen space so it stays upright and in the square's top-right
+ * corner whichever way the board faces. It pops in for every newly reviewed move.
+ */
+@Composable
+private fun BadgeOverlay(badge: SquareBadge?, whiteAtBottom: Boolean, rotation: State<Float>) {
+    val measurer = rememberTextMeasurer(cacheSize = 8)
+    val pop = remember { Animatable(0f) }
+    var shown by remember { mutableStateOf(badge) }
+    val motion = app.ivory.chess.ui.theme.LocalMotionEnabled.current
+    LaunchedEffect(badge) {
+        if (badge == null) {
+            pop.animateTo(0f, tween(120))
+            shown = null
+            return@LaunchedEffect
+        }
+        shown = badge
+        if (!motion) {
+            pop.snapTo(1f)
+            return@LaunchedEffect
+        }
+        pop.snapTo(0f)
+        delay(140) // let the piece land first
+        pop.animateTo(1f, spring(dampingRatio = 0.48f, stiffness = 520f))
+    }
+    val b = shown ?: return
+    Canvas(Modifier.fillMaxSize()) {
+        val target = if (whiteAtBottom) 0f else 180f
+        val settle = (1f - abs(rotation.value - target) / 40f).coerceIn(0f, 1f)
+        val p = pop.value
+        if (settle <= 0f || p <= 0f) return@Canvas
+        val sq = size.width / 8f
+        val col = if (whiteAtBottom) Square.file(b.square) else 7 - Square.file(b.square)
+        val row = if (whiteAtBottom) 7 - Square.rank(b.square) else Square.rank(b.square)
+        val center = Offset(col * sq + sq * 0.84f, row * sq + sq * 0.16f)
+        scale(p, pivot = center) {
+            drawQualityBadge(b.quality, center, sq * 0.19f, measurer, alpha = settle * p.coerceAtMost(1f))
+        }
+    }
+}
+
+/**
+ * Invisible nodes for accessibility services: every square announces its name, its piece and
+ * its state ("selected", "legal move", "last move"), and double-tapping it acts like a tap.
+ */
+@Composable
+private fun SquareSemantics(state: BoardState, whiteAtBottom: Boolean, onSquareTap: (Int) -> Unit) {
+    val tap by rememberUpdatedState(onSquareTap)
+    val occupant = remember(state.pieces) { IntArray(64).also { b -> state.pieces.forEach { b[it.square] = it.piece } } }
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+        for (row in 0 until 8) {
+            androidx.compose.foundation.layout.Row(Modifier.weight(1f).fillMaxSize()) {
+                for (col in 0 until 8) {
+                    val square = if (whiteAtBottom) Square.of(col, 7 - row) else Square.of(7 - col, row)
+                    val piece = occupant[square]
+                    val description = buildString {
+                        append(Square.name(square))
+                        append(", ")
+                        append(if (piece == Piece.NONE) "empty" else "${Piece.colorName(Piece.color(piece)).lowercase()} ${pieceName(piece)}")
+                    }
+                    val status = listOfNotNull(
+                        "selected".takeIf { state.selected == square },
+                        "capture".takeIf { square in state.captureTargets },
+                        "legal move".takeIf { square in state.quietTargets },
+                        "in check".takeIf { state.checkSquare == square },
+                        "last move".takeIf { state.lastMove?.let { (f, t) -> square == f || square == t } == true },
+                        state.badge?.takeIf { it.square == square }?.quality?.label,
+                    ).joinToString(", ")
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .semantics {
+                                contentDescription = description
+                                if (status.isNotEmpty()) stateDescription = status
+                                role = Role.Button
+                                onClick { tap(square); true }
+                            },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun pieceName(piece: Int): String = when (Piece.type(piece)) {
+    Piece.PAWN -> "pawn"
+    Piece.KNIGHT -> "knight"
+    Piece.BISHOP -> "bishop"
+    Piece.ROOK -> "rook"
+    Piece.QUEEN -> "queen"
+    else -> "king"
+}
+
 @Composable
 private fun PromotionOverlay(
     request: PromotionRequest?,
@@ -812,6 +963,7 @@ private fun PromotionOverlay(
                         .shadow(10.dp, RoundedCornerShape(12.dp))
                         .clip(RoundedCornerShape(12.dp))
                         .background(Brush.verticalGradient(listOf(Color(0xFFFDFBF6), Color(0xFFE7E0D2))))
+                        .semantics { contentDescription = "Promote to ${pieceName(type)}" }
                         .clickable { onPick(type) }
                         .padding(3.dp),
                 ) {

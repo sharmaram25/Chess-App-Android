@@ -6,6 +6,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.ivory.chess.IvoryApplication
 import app.ivory.chess.audio.Feedback
+import app.ivory.chess.domain.analysis.Eval
+import app.ivory.chess.domain.analysis.GameAnalysis
+import app.ivory.chess.domain.analysis.GameAnalyzer
+import app.ivory.chess.domain.analysis.MoveQuality
+import app.ivory.chess.domain.analysis.MoveReview
 import app.ivory.chess.data.GameMode
 import app.ivory.chess.data.SavedGame
 import app.ivory.chess.data.Settings
@@ -20,13 +25,18 @@ import app.ivory.chess.domain.engine.GameResult
 import app.ivory.chess.domain.engine.Move
 import app.ivory.chess.domain.engine.MoveRecord
 import app.ivory.chess.domain.engine.Piece
+import app.ivory.chess.ui.board.ArrowKind
 import app.ivory.chess.ui.board.BoardArrow
 import app.ivory.chess.ui.board.BoardPiece
 import app.ivory.chess.ui.board.BoardState
 import app.ivory.chess.ui.board.CaptureFx
 import app.ivory.chess.ui.board.PieceTracker
 import app.ivory.chess.ui.board.PromotionRequest
+import app.ivory.chess.ui.board.SquareBadge
 import app.ivory.chess.ui.board.TurnEdge
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.update
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -85,6 +95,47 @@ data class GameSummary(
     val checks: Int,
 )
 
+/** One side's report card from the game review. */
+@Immutable
+data class SideReview(
+    val name: String,
+    val color: Int,
+    /** Avatar piece type, as on the player cards. */
+    val avatarType: Int,
+    val accuracy: Float,
+    val best: Int,
+    val inaccuracies: Int,
+    val mistakes: Int,
+    val blunders: Int,
+)
+
+/** The review of a finished game: filled in position by position while the engine works. */
+@Immutable
+data class ReviewUi(
+    /** White's winning chances (0..1) after each ply, index 0 = the start; null while still being judged. */
+    val whiteWin: List<Float?>,
+    /** Quality of every move (index = ply - 1); empty until the review is complete. */
+    val qualities: List<MoveQuality>,
+    val progress: Float,
+    val ready: Boolean,
+    /** Report cards, bottom player first; empty until the review is complete. */
+    val sides: List<SideReview>,
+)
+
+/** What the review says about the position on the board. */
+@Immutable
+data class ReviewMoment(
+    val ply: Int,
+    /** "12. Nf3" or "12… Nf3"; null at the starting position. */
+    val moveLabel: String?,
+    val color: Int,
+    val quality: MoveQuality?,
+    val evalText: String,
+    /** White's winning chances, 0..1. */
+    val whiteWin: Float,
+    val bestSan: String?,
+)
+
 @Immutable
 data class GameUiState(
     val phase: Phase = Phase.NONE,
@@ -112,6 +163,8 @@ data class GameUiState(
     val showSummary: Boolean = false,
     val title: String = "",
     val subtitle: String = "",
+    val review: ReviewUi? = null,
+    val moment: ReviewMoment? = null,
 ) {
     val isReviewing: Boolean get() = viewPly != livePly
     val inProgress: Boolean get() = phase == Phase.PLAYING
@@ -130,6 +183,10 @@ interface GameActions {
     fun flipBoard()
     fun requestHint()
     fun reviewPly(ply: Int)
+    /** Steps the shown position forwards or backwards through the game. */
+    fun stepReview(delta: Int)
+    /** Closes the result card and shows the game from [ply]. */
+    fun openReview(ply: Int)
     fun exitReview()
     fun resign()
     fun dismissSummary()
@@ -178,6 +235,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     private var hintJob: Job? = null
     private var summaryJob: Job? = null
 
+    // Game review. [analysis] belongs to the game whose UCI moves are [analysisFor]; positions
+    // judged so far by a running review land in [partialEvals].
+    private val analyzer = GameAnalyzer()
+    private var analysis: GameAnalysis? = null
+    private var analysisFor: List<String>? = null
+    private var partialEvals: Map<Int, Eval> = emptyMap()
+    private var analysisJob: Job? = null
+
     private val _state = MutableStateFlow(GameUiState())
     val state: StateFlow<GameUiState> = _state.asStateFlow()
 
@@ -195,6 +260,114 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     /** True once after a new game starts: the board cascades its pieces in. */
     fun consumeIntro(): Boolean = introPending.also { introPending = false }
+
+    /** Called when the game page opens: a finished game restored from disk gets its review. */
+    fun ensureReview() {
+        if (phase == Phase.FINISHED) startAnalysis()
+    }
+
+    // ============================================================================================
+    // Game review
+    // ============================================================================================
+
+    /** Reviews the finished game in the background, unless it is already reviewed (or being). */
+    private fun startAnalysis() {
+        if (game.plyCount == 0) return
+        val uci = game.history.map { it.move.uci() }
+        if (uci == analysisFor && (analysis != null || analysisJob?.isActive == true)) return
+        analysisJob?.cancel()
+        analysis = null
+        analysisFor = uci
+        val evals = ConcurrentHashMap<Int, Eval>()
+        partialEvals = evals
+        val moves = game.history.map { it.move }
+        val startFen = game.startFen
+        val judged = MutableStateFlow(0)
+        analysisJob = viewModelScope.launch {
+            // Conflated: however fast the workers report, the UI redraws at its own pace.
+            val progress = launch { judged.collect { if (it > 0) publish() } }
+            val result = try {
+                withContext(Dispatchers.Default) {
+                    analyzer.analyze(startFen, moves) { ply, eval ->
+                        evals[ply] = eval
+                        judged.update { it + 1 }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RuntimeException) {
+                // A review is a bonus: if it fails, the game page simply goes without one.
+                android.util.Log.w("IvoryChess", "Game review failed", e)
+                null
+            } finally {
+                progress.cancel()
+            }
+            if (analysisFor == uci) {
+                analysis = result
+                if (result == null) analysisFor = null
+                publish()
+            }
+        }
+    }
+
+    private fun stopAnalysis() {
+        analysisJob?.cancel()
+        analysisJob = null
+    }
+
+    private fun reviewUi(): ReviewUi? {
+        if (phase != Phase.FINISHED || game.plyCount == 0 || analysisFor == null) return null
+        val n = game.plyCount
+        val done = analysis
+        if (done != null) {
+            val bottomColor = if (whiteAtBottom) Piece.WHITE else Piece.BLACK
+            return ReviewUi(
+                whiteWin = done.evals.map { (it.whiteWinPercent / 100.0).toFloat() },
+                qualities = done.moves.map { it.quality },
+                progress = 1f,
+                ready = true,
+                sides = listOf(bottomColor, bottomColor xor 1).map { color -> sideReview(done, color) },
+            )
+        }
+        val partial = partialEvals
+        return ReviewUi(
+            whiteWin = (0..n).map { ply -> partial[ply]?.let { (it.whiteWinPercent / 100.0).toFloat() } },
+            qualities = emptyList(),
+            progress = partial.size / (n + 1f),
+            ready = false,
+            sides = emptyList(),
+        )
+    }
+
+    private fun sideReview(a: GameAnalysis, color: Int): SideReview {
+        val isBot = mode == GameMode.BOT && color != humanColor
+        return SideReview(
+            name = when {
+                mode == GameMode.PASS_AND_PLAY -> Piece.colorName(color)
+                isBot -> difficulty.label
+                else -> "You"
+            },
+            color = color,
+            avatarType = if (isBot) difficulty.pieceType else Piece.KING,
+            accuracy = (a.accuracy(color) ?: 0.0).toFloat(),
+            best = a.count(color, MoveQuality.BEST),
+            inaccuracies = a.count(color, MoveQuality.INACCURACY),
+            mistakes = a.count(color, MoveQuality.MISTAKE),
+            blunders = a.count(color, MoveQuality.BLUNDER),
+        )
+    }
+
+    private fun momentAt(ply: Int): Pair<ReviewMoment, MoveReview?>? {
+        val a = analysis ?: return null
+        if (phase != Phase.FINISHED || ply > a.moves.size) return null
+        val eval = a.evals[ply]
+        val win = (eval.whiteWinPercent / 100.0).toFloat()
+        if (ply == 0) return ReviewMoment(0, null, Piece.WHITE, null, eval.format(), win, null) to null
+        val m = a.moves[ply - 1]
+        val number = (ply + 1) / 2
+        val label = if (m.color == Piece.WHITE) "$number. ${m.san}" else "$number… ${m.san}"
+        return ReviewMoment(ply, label, m.color, m.quality, eval.format(), win, m.bestSan) to m
+    }
 
     // ============================================================================================
     // Lifecycle
@@ -227,6 +400,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     }
 
     private fun beginFreshGame() {
+        stopAnalysis()
+        analysis = null
+        analysisFor = null
+        partialEvals = emptyMap()
         game = ChessGame()
         pieces = tracker.fresh(game.board())
         phase = Phase.PLAYING
@@ -257,8 +434,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     override fun showSummary() {
         if (summary != null) {
             showSummary = true
+            startAnalysis()
             publish()
         }
+    }
+
+    override fun openReview(ply: Int) {
+        showSummary = false
+        startAnalysis()
+        val current = viewPly ?: game.plyCount
+        if (ply.coerceIn(0, game.plyCount) == current) publish() else reviewPly(ply)
+    }
+
+    override fun stepReview(delta: Int) {
+        if (phase == Phase.NONE || promotion != null) return
+        val current = viewPly ?: game.plyCount
+        reviewPly((current + delta).coerceIn(0, game.plyCount))
     }
 
     override fun pgn(): String {
@@ -299,7 +490,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     override fun onSquareTap(square: Int) {
         if (promotion != null) return
         if (viewPly != null) {
-            exitReview()
+            // Mid-game, a tap on the board returns to the live position. A finished game is
+            // being studied: a stray tap should not throw the reader to the end.
+            if (phase != Phase.FINISHED) exitReview()
             return
         }
         val color = movableColor() ?: return
@@ -463,6 +656,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         recordResultOnce()
         emit(Feedback.GAME_END)
         persist()
+        startAnalysis()
         publish()
         summaryJob?.cancel()
         summaryJob = viewModelScope.launch {
@@ -512,10 +706,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         if (game.result != null) {
             phase = Phase.FINISHED
             summary = buildSummary()
+            startAnalysis()
             publish()
             return
         }
         phase = Phase.PLAYING
+        stopAnalysis()
         publish()
         if (isBotTurn()) startBot()
     }
@@ -541,16 +737,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         val target = ply.coerceIn(0, game.plyCount)
         val current = viewPly ?: game.plyCount
         if (target == current) return
+        // Stepping forward one move sounds like the move itself; any other jump is a light tick.
+        val step = if (target == current + 1) feedbackFor(game.history[current]) else Feedback.TICK
         if (target == game.plyCount) {
             exitReview()
-            return
+        } else {
+            showReviewBoard(target, current)
         }
-        showReviewBoard(target, current)
-        emit(Feedback.TICK)
+        emit(step)
     }
 
     override fun exitReview() {
-        val current = viewPly ?: return
+        val current = viewPly ?: run { publish(); return }
         showReviewBoard(game.plyCount, current)
         viewPly = null
         publish()
@@ -623,6 +821,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
         val sel = selected
         val targets = if (sel != null) game.legalMovesFrom(sel) else emptyList()
+        val review = reviewUi()
+        val moment = momentAt(shownPly)
+        val judgedMove = moment?.second
         val board = BoardState(
             pieces = pieces,
             lastMove = lastRecord?.let { it.move.from to it.move.to },
@@ -634,7 +835,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
             promotion = promotion,
             captureFx = captureFx,
             toppledKing = if (mated) game.kingSquare(game.sideToMove) else null,
-            arrows = listOfNotNull(hintArrow),
+            arrows = listOfNotNull(
+                hintArrow,
+                judgedMove?.bestMove?.let { BoardArrow(it.from, it.to, ArrowKind.BEST) },
+            ),
+            evalGauge = review?.whiteWin?.getOrNull(shownPly),
+            badge = judgedMove?.let { SquareBadge(it.move.to, it.quality) },
         )
 
         val captured = Array(2) { color -> history.take(shownPly).filter { it.color == color && it.captured != Piece.NONE }.map { it.captured } }
@@ -699,7 +905,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
             summary = summary,
             showSummary = showSummary && summary != null,
             title = if (mode == GameMode.BOT) "vs ${difficulty.label}" else "Pass & Play",
+            review = review,
+            moment = moment?.first,
             subtitle = when {
+                phase == Phase.FINISHED && reviewing -> "Game review · move ${(shownPly + 1) / 2}"
                 phase == Phase.FINISHED -> summary?.subtitle.orEmpty()
                 reviewing -> "Reviewing move ${(shownPly + 1) / 2}"
                 mode == GameMode.BOT -> "You play ${Piece.colorName(humanColor ?: 0).lowercase()} · move $moveNumber"

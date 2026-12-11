@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import app.ivory.chess.BuildConfig
 import app.ivory.chess.data.Settings
 import app.ivory.chess.data.ThemeMode
 import app.ivory.chess.domain.bot.Difficulty
@@ -103,12 +104,13 @@ fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit,
                 Spacer(Modifier.height(22.dp))
                 SectionLabel("About", Modifier.entrance(8))
                 IvoryCard(Modifier.fillMaxWidth().entrance(9)) {
-                    Text("Ivory Chess 1.0", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                    Text("Ivory Chess ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     Text("Created by Ram Sharma", style = MaterialTheme.typography.labelMedium, color = colors.accent)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "A self-contained engine: legal move generation verified by perft, alpha-beta search with a " +
-                            "transposition table, quiescence and iterative deepening, and an opening book. Everything runs on your phone.",
+                            "transposition table, quiescence and iterative deepening, an opening book, and a parallel " +
+                            "game reviewer. Everything runs on your phone.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )

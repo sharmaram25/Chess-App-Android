@@ -33,12 +33,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.translate
@@ -55,15 +61,46 @@ import app.ivory.chess.ui.theme.Ivory
 import app.ivory.chess.ui.theme.LocalMotionEnabled
 import kotlinx.coroutines.delay
 
-/** App background: a soft vertical gradient shared by every page. */
+/**
+ * App background shared by every page: a soft vertical gradient, a faint glow of the accent
+ * falling from the top, and a fine dither grain. Smooth dark gradients band visibly on 8-bit
+ * panels; noise of a level or two either way dissolves the steps without reading as texture.
+ */
 @Composable
 fun IvoryBackground(content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     val colors = Ivory.colors
+    val grain = remember { ShaderBrush(ImageShader(DitherNoise.bitmap, TileMode.Repeated, TileMode.Repeated)) }
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(colors.backgroundTop, colors.background))),
+            .background(Brush.verticalGradient(listOf(colors.backgroundTop, colors.background)))
+            .drawBehind {
+                val radius = size.width * 1.15f
+                val center = Offset(size.width * 0.5f, -size.width * 0.42f)
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(colors.accent.copy(alpha = if (colors.isDark) 0.075f else 0.1f), Color.Transparent),
+                        center = center, radius = radius,
+                    ),
+                    radius = radius, center = center,
+                )
+                drawRect(grain, alpha = if (colors.isDark) 0.06f else 0.045f)
+            },
     ) { content() }
+}
+
+/** A small tile of monochrome noise: each pixel a touch lighter or darker than its neighbours. */
+private object DitherNoise {
+    val bitmap: ImageBitmap by lazy {
+        val size = 128
+        val rnd = kotlin.random.Random(7)
+        val pixels = IntArray(size * size) {
+            val a = rnd.nextInt(0, 48)
+            val rgb = if (rnd.nextBoolean()) 0xFFFFFF else 0x000000
+            (a shl 24) or rgb
+        }
+        android.graphics.Bitmap.createBitmap(pixels, size, size, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
 }
 
 /** Page header: back button, title (+ optional subtitle) and trailing actions. */

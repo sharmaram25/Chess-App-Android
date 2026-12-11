@@ -7,10 +7,13 @@
 **A quiet, tactile chess app for Android.**
 
 Hand-sculpted vector pieces, a board that feels physical under your finger, an engine that plays
-from Novice to Grandmaster, and 137 lessons that take you from your first move to master-level
-ideas. No ads, no accounts, no network. Everything runs on your phone.
+from Novice to Grandmaster, a move-by-move review of every game you finish, and 137 lessons that
+take you from your first move to master-level ideas. No ads, no accounts, no network. Everything
+runs on your phone.
 
 Created by **Ram Sharma**
+
+**[Download the APK](https://github.com/sharmaram25/Chess-App-Android/releases/latest/download/IvoryChess.apk)** · Android 8.0 or later
 
 </div>
 
@@ -23,6 +26,11 @@ Created by **Ram Sharma**
     <td align="center"><img src="docs/screenshots/home.png" width="230" /><br /><sub>Home</sub></td>
     <td align="center"><img src="docs/screenshots/game.png" width="230" /><br /><sub>Playing the Grandmaster</sub></td>
     <td align="center"><img src="docs/screenshots/play-the-computer.png" width="230" /><br /><sub>The title ladder</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/review.png" width="230" /><br /><sub>Game review</sub></td>
+    <td align="center"><img src="docs/screenshots/result.png" width="230" /><br /><sub>Result and accuracy</sub></td>
+    <td align="center"><img src="docs/screenshots/review-light.png" width="230" /><br /><sub>Review on walnut, light theme</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/learn.png" width="230" /><br /><sub>Learn</sub></td>
@@ -47,6 +55,26 @@ queen and king. Tap or slide along it and the chosen piece rises off its square.
 | Grandmaster | ♔ | Full strength, deepening for as long as its time budget allows |
 
 Play as White, Black or a random colour. Your record against every title is kept on the device.
+
+### Game review
+
+When a game ends, the engine reviews it in the background, on several threads at once. The
+evaluation graph on the result card draws itself in from the left as each position is judged.
+
+- **Every move judged** as Best, Excellent, Good, Inaccuracy, Mistake or Blunder by how much of
+  the mover's winning chances it gave away, plus Book for opening theory and Forced for the
+  only legal reply
+- **Accuracy for each side**, on the 0–100 scale used by online reviews, built from those
+  winning chances
+- **The board explains itself**: a quality badge pins to the square the piece landed on, a
+  green arrow shows the engine's better move, and the board's own frame becomes an evaluation
+  gauge, filling with ivory from White's side
+- **A coach line** under the board: "14… Qe6 is a mistake. Best was Qb4", with the evaluation
+- **A timeline you can scrub**: slide along the graph to travel through the game, or hold the
+  step buttons to run through it. Stepping forward plays each move's own sound
+- Errors are coloured in the move list, so the scoresheet reads at a glance
+
+Your last finished game waits on the home screen with its accuracy, one tap from its review.
 
 ### Pass & Play
 
@@ -84,13 +112,28 @@ in the test suite, so a lesson can never show an illegal move.
 
 ### Everything else
 
-Undo and redo, hints, move-by-move review, PGN export, a game that survives the app being
+Undo and redo, hints, move-by-move replay, PGN export, a game that survives the app being
 closed, synthesised sound effects, and respect for the system's reduced-motion setting.
+
+- **Predictive back**: on Android 14 and later the back gesture scrubs the page transition
+  under your finger, so the previous page is already in view before you let go
+- **Haptics shaped like the sounds**: on devices with haptic primitives, castling lands as two
+  taps, a capture knocks twice, check is a heavy thud and the end of a game swells and lands
+- **TalkBack**: every square announces its name, piece and state (selected, legal move, last
+  move, check, review verdict) and can be activated to play
+- A serif display face for headings, a dithered background that never bands on 8-bit panels,
+  and a short fall of gold when you win
 
 ## Download
 
-Grab the latest APK from the [Releases](../../releases) page and open it on an Android 8.0+
-device. You may need to allow installs from your browser or file manager.
+**[Download IvoryChess.apk](https://github.com/sharmaram25/Chess-App-Android/releases/latest/download/IvoryChess.apk)**
+(always the latest version), or browse every version on the [Releases](https://github.com/sharmaram25/Chess-App-Android/releases)
+page. Open the file on an Android 8.0+ device; you may need to allow installs from your browser
+or file manager.
+
+Version 1.1.0 is the first build signed with the Ivory Chess release key (1.0.0 was signed with
+a debug key). If 1.0.0 is installed, uninstall it once before installing 1.1.0; later versions
+update in place.
 
 ## Building from source
 
@@ -102,9 +145,20 @@ cd <repository-folder>
 ./gradlew :app:assembleRelease
 ```
 
-The APK lands in `app/build/outputs/apk/release/`. Release builds are signed with the local
-debug key so they install straight away; set up your own signing config in
-`app/build.gradle.kts` before publishing to a store.
+The APK lands in `app/build/outputs/apk/release/` as `IvoryChess-<version>-release.apk`.
+
+Release signing is read from a `keystore.properties` file in the project root, which is
+gitignored and must never be committed:
+
+```properties
+storeFile=/absolute/path/to/release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+Without that file, release builds are signed with the local debug key, so a fresh clone still
+produces an APK that installs straight away.
 
 ### Tests
 
@@ -116,7 +170,9 @@ debug key so they install straight away; set up your own signing config in
 
 The suite includes perft on six standard reference positions, 400 randomised full games that
 check notation, hashing and undo after every move, engine tests (mates, tactics, endgame
-conversion and time limits) and screenshot tests for every page.
+conversion and time limits), game-review tests (the winning-chances model, scholar's mate,
+a hung queen, forced replies, drawn endings and Morphy's Opera Game) and screenshot tests for
+every page, including the review in progress and complete.
 
 Kotlin warnings are treated as errors.
 
@@ -126,6 +182,7 @@ Kotlin warnings are treated as errors.
 | --- | --- |
 | `domain/engine` | Rules: 64-square board with make/unmake, legal move generation, Zobrist hashing, SAN, FEN, PGN and all draw rules |
 | `domain/bot` | The computer opponent: negamax alpha-beta with a transposition table, principal variation search, null-move pruning, late move reductions, quiescence, MVV-LVA ordering, tapered piece-square evaluation and an opening book |
+| `domain/analysis` | Game review: a parallel analyzer (one engine per worker, positions handed out in game order), the logistic winning-chances model, move classification and accuracy |
 | `domain/learn` | The lesson library, written in a compact PGN-like format |
 | `ui/board` | Vector piece artwork, the animated board and piece identity tracking |
 | `ui/home`, `ui/game`, `ui/learn`, `ui/settings` | Screens and their view models |
@@ -136,7 +193,8 @@ Kotlin warnings are treated as errors.
 The domain layer is pure Kotlin with no Android dependencies. The UI is Jetpack Compose and
 Material 3 with unidirectional data flow: view models expose immutable `StateFlow` state and
 the screens render it. The engine searches on a background dispatcher, so the board never
-drops a frame while the computer thinks.
+drops a frame while the computer thinks. The game review reports each judged position through a
+conflated flow, so the graph redraws at the UI's pace however fast the workers finish.
 
 ## Contributing
 

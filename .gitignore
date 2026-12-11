@@ -9,6 +9,8 @@ build/
 
 # Local machine configuration
 /local.properties
+# Release signing secrets: never commit
+/keystore.properties
 *.iml
 /.idea/
 .DS_Store

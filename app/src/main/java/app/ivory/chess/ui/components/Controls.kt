@@ -32,9 +32,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -108,6 +120,69 @@ fun IconAction(
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(21.dp))
+    }
+}
+
+/**
+ * An icon button that acts the moment it is pressed and, held down, keeps acting with gentle
+ * acceleration: holding "next" scrubs through a game. Accessibility services see a plain button.
+ */
+@Composable
+fun RepeatIconAction(
+    icon: ImageVector,
+    description: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    size: Dp = 44.dp,
+    onStep: () -> Unit,
+) {
+    val colors = Ivory.colors
+    val step by rememberUpdatedState(onStep)
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (pressed && enabled) 0.9f else 1f, spring(dampingRatio = 0.55f, stiffness = 900f), label = "repeatPress")
+    val tint by animateColorAsState(if (enabled) colors.textPrimary else colors.textTertiary.copy(alpha = 0.5f), tween(200), label = "repeatTint")
+    val bg by animateColorAsState(if (pressed && enabled) colors.accentSoft else Color.Transparent, tween(120), label = "repeatBg")
+    Box(
+        modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(bg)
+            .semantics {
+                role = Role.Button
+                contentDescription = description
+                if (!enabled) disabled()
+                onClick { step(); true }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown().consume()
+                    pressed = true
+                    try {
+                        step()
+                        var interval = 380L
+                        while (true) {
+                            // Released (or cancelled) before the interval elapsed: stop. Otherwise step again, a little sooner.
+                            val released = withTimeoutOrNull(interval) {
+                                waitForUpOrCancellation()?.consume()
+                                true
+                            }
+                            if (released == true) break
+                            step()
+                            interval = (interval * 0.78f).toLong().coerceAtLeast(70L)
+                        }
+                    } finally {
+                        pressed = false
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
     }
 }
 

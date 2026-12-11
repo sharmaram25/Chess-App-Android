@@ -71,6 +71,7 @@ import app.ivory.chess.ui.components.ProgressRing
 import app.ivory.chess.ui.components.entrance
 import app.ivory.chess.ui.components.pressable
 import app.ivory.chess.ui.game.GameUiState
+import app.ivory.chess.ui.game.Phase
 import app.ivory.chess.ui.theme.BoardThemes
 import app.ivory.chess.ui.theme.Ivory
 import app.ivory.chess.ui.theme.LocalMotionEnabled
@@ -120,6 +121,9 @@ fun HomeScreen(
                 if (game.inProgress) {
                     ContinueCard(game, settings, Modifier.entrance(index++), onContinue)
                     Spacer(Modifier.height(12.dp))
+                } else if (game.phase == Phase.FINISHED && game.summary != null && game.livePly > 0) {
+                    LastGameCard(game, settings, Modifier.entrance(index++), onContinue)
+                    Spacer(Modifier.height(12.dp))
                 }
                 PlayCard(settings, Modifier.entrance(index++), onPlayBot)
                 Spacer(Modifier.height(12.dp))
@@ -160,6 +164,38 @@ private fun ContinueCard(game: GameUiState, settings: Settings, modifier: Modifi
                 Text(game.subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             ArrowBubble(filled = true)
+        }
+    }
+}
+
+/** The finished game, waiting to be studied: result, accuracy once known, and the way in. */
+@Composable
+private fun LastGameCard(game: GameUiState, settings: Settings, modifier: Modifier, onClick: () -> Unit) {
+    val colors = Ivory.colors
+    val summary = game.summary ?: return
+    val board = remember(game.board.pieces) { IntArray(64).also { b -> game.board.pieces.forEach { b[it.square] = it.piece } } }
+    fun pct(v: Float) = String.format(java.util.Locale.US, "%.1f", v)
+    val sides = game.review?.sides.orEmpty()
+    val line = when {
+        sides.isEmpty() -> summary.subtitle
+        game.humanColor != null -> "${game.title} · " + sides.firstOrNull { it.color == game.humanColor }?.let { "accuracy ${pct(it.accuracy)}" }.orEmpty()
+        else -> sides.sortedBy { it.color }.joinToString("  ·  ") { "${it.name} ${pct(it.accuracy)}" }
+    }
+    IvoryCard(modifier.fillMaxWidth(), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MiniBoard(
+                board, BoardThemes.byId(settings.boardThemeId),
+                Modifier.size(76.dp).shadow(6.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)),
+                whiteAtBottom = game.whiteAtBottom,
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Review your last game", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp), color = colors.accent)
+                Spacer(Modifier.height(2.dp))
+                Text(summary.title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(line, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            ArrowBubble(filled = false)
         }
     }
 }
@@ -301,6 +337,7 @@ private fun ClassicCard(settings: Settings, modifier: Modifier, onClick: () -> U
                 whiteAtBottom = true,
                 showCoordinates = false,
                 entrance = false,
+                describeSquares = false,
                 modifier = Modifier.size(128.dp),
             )
             Spacer(Modifier.width(16.dp))

@@ -1,10 +1,18 @@
 package app.ivory.chess.ui.nav
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.ExperimentalTransitionApi
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -56,6 +64,9 @@ class Navigator(initial: List<Route>) {
     val current: Route get() = stack.last()
     val canPop: Boolean get() = stack.size > 1
 
+    /** The page under the current one: where Back leads. */
+    val previous: Route? get() = stack.getOrNull(stack.size - 2)
+
     fun push(route: Route) {
         if (current == route) return
         isPop = false
@@ -99,19 +110,50 @@ private fun backward(): ContentTransform =
 /**
  * Renders the current page with direction-aware transitions. Each page keeps its saved UI state
  * (scroll positions, selected tabs) while it is in the back stack.
+ *
+ * Back is predictive: while the system back gesture is in progress, the page transition is
+ * scrubbed in step with the finger, so the previous page is already in view. Letting go
+ * completes the transition; cancelling springs it back. Button and key presses simply pop.
  */
+@OptIn(ExperimentalTransitionApi::class)
 @Composable
 fun NavHost(navigator: Navigator, modifier: Modifier = Modifier, content: @Composable (Route) -> Unit) {
     val holder = rememberSaveableStateHolder()
-    BackHandler(enabled = navigator.canPop) {
-        val leaving = navigator.current
-        if (navigator.pop()) holder.removeState(leaving.key)
+    val seekable = remember { SeekableTransitionState(navigator.current) }
+    val transition = rememberTransition(seekable, label = "nav")
+    val scope = rememberCoroutineScope()
+    var gestureBack by remember { mutableStateOf(false) }
+
+    // Every change of page (push, replace, pop, or a committed back gesture) settles here.
+    LaunchedEffect(navigator.current) {
+        if (seekable.currentState != navigator.current || seekable.targetState != navigator.current) {
+            seekable.animateTo(navigator.current)
+        }
     }
-    AnimatedContent(
-        targetState = navigator.current,
+
+    PredictiveBackHandler(enabled = navigator.canPop) { progress ->
+        val leaving = navigator.current
+        val previous = navigator.previous
+        if (previous == null) {
+            progress.collect { }
+            return@PredictiveBackHandler
+        }
+        gestureBack = true
+        try {
+            progress.collect { event -> seekable.seekTo(event.progress, targetState = previous) }
+            if (navigator.pop()) holder.removeState(leaving.key)
+        } catch (cancelled: CancellationException) {
+            // The gesture was abandoned: let the current page spring back into place.
+            scope.launch { seekable.animateTo(leaving) }
+            throw cancelled
+        } finally {
+            gestureBack = false
+        }
+    }
+
+    transition.AnimatedContent(
         contentKey = { it.key },
-        transitionSpec = { if (navigator.isPop) backward() else forward() },
-        label = "nav",
+        transitionSpec = { if (navigator.isPop || gestureBack) backward() else forward() },
         modifier = modifier,
     ) { route ->
         holder.SaveableStateProvider(route.key) { content(route) }

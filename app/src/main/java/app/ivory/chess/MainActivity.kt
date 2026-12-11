@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         sound = SoundEngine(this)
-        val feedback = FeedbackPlayer(sound)
+        val feedback = FeedbackPlayer(sound, this)
 
         setContent {
             val settingsVm: SettingsViewModel = viewModel()

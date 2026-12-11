@@ -16,10 +16,21 @@ import app.ivory.chess.data.GameMode
 import app.ivory.chess.data.Record
 import app.ivory.chess.data.Settings
 import app.ivory.chess.data.ThemeMode
+import app.ivory.chess.domain.analysis.GameAnalysis
+import app.ivory.chess.domain.analysis.GameAnalyzer
+import app.ivory.chess.domain.analysis.MoveQuality
 import app.ivory.chess.domain.bot.Difficulty
 import app.ivory.chess.domain.engine.ChessGame
 import app.ivory.chess.domain.engine.Piece
+import app.ivory.chess.domain.engine.Position
 import app.ivory.chess.domain.engine.Square
+import app.ivory.chess.ui.board.ArrowKind
+import app.ivory.chess.ui.board.BoardArrow
+import app.ivory.chess.ui.board.SquareBadge
+import app.ivory.chess.ui.game.ReviewMoment
+import app.ivory.chess.ui.game.ReviewUi
+import app.ivory.chess.ui.game.SideReview
+import kotlinx.coroutines.runBlocking
 import app.ivory.chess.domain.learn.LessonCategory
 import app.ivory.chess.domain.learn.LessonLibrary
 import app.ivory.chess.ui.board.BoardState
@@ -62,6 +73,8 @@ class VisualSnapshots {
         override fun flipBoard() = Unit
         override fun requestHint() = Unit
         override fun reviewPly(ply: Int) = Unit
+        override fun stepReview(delta: Int) = Unit
+        override fun openReview(ply: Int) = Unit
         override fun exitReview() = Unit
         override fun resign() = Unit
         override fun dismissSummary() = Unit
@@ -196,6 +209,96 @@ class VisualSnapshots {
         paparazzi.snapshot { Themed(true) { GameContent(gameState(game("f3", "e5", "g4", "Qh4"), s, summary = summary), NoActions, false, {}, {}, {}) } }
     }
 
+    // --------------------------------------------------------------------------------------------
+    // Game review
+    // --------------------------------------------------------------------------------------------
+
+    private val opera = ("e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 " +
+        "O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#").split(' ')
+
+    /** Fixed depth, so the snapshot is the same on every machine. */
+    private val operaAnalysis: GameAnalysis by lazy {
+        val g = game(*opera.toTypedArray())
+        runBlocking { GameAnalyzer(timePerPositionMs = 60_000, minDepth = 5, maxDepth = 5, workers = 4).analyze(Position.START_FEN, g.history.map { it.move }) }
+    }
+
+    private fun sides(a: GameAnalysis, s: Settings) = listOf(Piece.WHITE, Piece.BLACK).map { c ->
+        SideReview(
+            name = if (c == Piece.WHITE) "You" else s.difficulty.label, color = c,
+            avatarType = if (c == Piece.WHITE) Piece.KING else s.difficulty.pieceType,
+            accuracy = a.accuracy(c)!!.toFloat(), best = a.count(c, MoveQuality.BEST),
+            inaccuracies = a.count(c, MoveQuality.INACCURACY), mistakes = a.count(c, MoveQuality.MISTAKE), blunders = a.count(c, MoveQuality.BLUNDER),
+        )
+    }
+
+    private fun reviewState(ply: Int, s: Settings, showSummary: Boolean, analysing: Float? = null): GameUiState {
+        val g = game(*opera.toTypedArray())
+        val a = operaAnalysis
+        val base = gameState(g, s, summary = GameSummary("Victory", "White wins by checkmate", Outcome.WIN, 17, 9, 41 * 60 + 12, 4))
+        val position = g.positionAt(ply)
+        val judged = a.moves.getOrNull(ply - 1)
+        val win = a.evals.map { (it.whiteWinPercent / 100).toFloat() }
+        val review = if (analysing != null) {
+            val known = (win.size * analysing).toInt()
+            ReviewUi(win.mapIndexed { i, w -> w.takeIf { i < known } }, emptyList(), analysing, ready = false, sides = emptyList())
+        } else {
+            ReviewUi(win, a.moves.map { it.quality }, 1f, ready = true, sides = sides(a, s))
+        }
+        val board = BoardState(
+            pieces = PieceTracker().fresh(position.boardCopy()),
+            lastMove = judged?.let { it.move.from to it.move.to },
+            arrows = listOfNotNull(judged?.bestMove?.let { BoardArrow(it.from, it.to, ArrowKind.BEST) }),
+            evalGauge = if (analysing == null) win[ply] else null,
+            badge = if (analysing == null) judged?.let { SquareBadge(it.move.to, it.quality) } else null,
+            toppledKing = if (ply == g.plyCount) g.kingSquare(Piece.BLACK) else null,
+        )
+        val number = (ply + 1) / 2
+        return base.copy(
+            top = base.top?.copy(inCheck = false, isTurn = false),
+            bottom = base.bottom?.copy(inCheck = false, isTurn = false),
+            board = board,
+            viewPly = ply,
+            showSummary = showSummary,
+            review = review,
+            moment = judged?.takeIf { analysing == null }?.let {
+                ReviewMoment(ply, if (it.color == Piece.WHITE) "$number. ${it.san}" else "$number… ${it.san}", it.color, it.quality, a.evals[ply].format(), win[ply], it.bestSan)
+            },
+            subtitle = "Game review · move $number",
+        )
+    }
+
+    @Test
+    fun gameReviewMistake() {
+        val s = Settings(difficulty = Difficulty.MASTER)
+        paparazzi.snapshot { Themed(true) { GameContent(reviewState(28, s, showSummary = false), NoActions, false, {}, {}, {}) } }
+    }
+
+    /** On a small phone the review keeps the board large by letting the move list go. */
+    @Test
+    fun gameReviewSmallPhone() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5)
+        val s = Settings(difficulty = Difficulty.MASTER, boardThemeId = "marble")
+        paparazzi.snapshot { Themed(true) { GameContent(reviewState(21, s, showSummary = false), NoActions, false, {}, {}, {}) } }
+    }
+
+    @Test
+    fun gameReviewWalnutLight() {
+        val s = Settings(difficulty = Difficulty.MASTER, boardThemeId = "walnut", themeMode = ThemeMode.LIGHT)
+        paparazzi.snapshot { Themed(false) { GameContent(reviewState(15, s, showSummary = false), NoActions, false, {}, {}, {}) } }
+    }
+
+    @Test
+    fun gameSummaryReviewed() {
+        val s = Settings(difficulty = Difficulty.MASTER)
+        paparazzi.snapshot { Themed(true) { GameContent(reviewState(opera.size, s, showSummary = true), NoActions, false, {}, {}, {}) } }
+    }
+
+    @Test
+    fun gameSummaryAnalysing() {
+        val s = Settings(difficulty = Difficulty.MASTER, boardThemeId = "sage")
+        paparazzi.snapshot { Themed(true) { GameContent(reviewState(opera.size, s, showSummary = true, analysing = 0.45f), NoActions, false, {}, {}, {}) } }
+    }
+
     private val homeSettings = Settings(
         difficulty = Difficulty.GRANDMASTER,
         records = mapOf(Difficulty.GRANDMASTER to Record(2, 5, 1), Difficulty.MASTER to Record(4, 1, 0)),
@@ -207,6 +310,15 @@ class VisualSnapshots {
         val g = gameState(game(*italian), homeSettings)
         paparazzi.snapshot {
             Themed(true) { HomeScreen(homeSettings, g, 3, LessonLibrary.lessons.size, {}, {}, {}, {}, {}, {}) }
+        }
+    }
+
+    @Test
+    fun homeLastGameReviewed() {
+        val s = homeSettings.copy(difficulty = Difficulty.MASTER)
+        val g = reviewState(opera.size, s, showSummary = false).copy(viewPly = opera.size)
+        paparazzi.snapshot {
+            Themed(true) { HomeScreen(s, g, 3, LessonLibrary.lessons.size, {}, {}, {}, {}, {}, {}) }
         }
     }
 
