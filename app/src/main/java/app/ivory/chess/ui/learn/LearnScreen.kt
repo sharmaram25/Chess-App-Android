@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -97,8 +98,14 @@ import kotlin.math.min
 fun LearnCatalogScreen(vm: LearnViewModel, boardThemeId: String, onOpen: (String) -> Unit, onBack: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LessonCategory.BASICS) }
+    var level by rememberSaveable { mutableStateOf<Level?>(null) }
     IvoryBackground {
-        LessonCatalog(vm.catalog, state.completed, BoardThemes.byId(boardThemeId), tab, { tab = it }, onOpen, onBack)
+        LessonCatalog(
+            vm.catalog, state.completed, BoardThemes.byId(boardThemeId), tab,
+            onTab = { tab = it; level = null },
+            onOpen = onOpen, onBack = onBack,
+            level = level, onLevel = { level = it },
+        )
     }
 }
 
@@ -120,198 +127,6 @@ fun LessonScreen(
     LaunchedEffect(state.finishedCount) { if (state.finishedCount > finishedBaseline) onBack() }
     IvoryBackground {
         if (state.lesson?.id == lessonId) LessonPlayer(state, vm, BoardThemes.byId(boardThemeId), showCoordinates, onBack)
-    }
-}
-
-// ------------------------------------------------------------------------------------------------
-// Catalog
-// ------------------------------------------------------------------------------------------------
-
-@Composable
-fun LessonCatalog(
-    all: Map<LessonCategory, List<Lesson>>,
-    completed: Set<String>,
-    theme: BoardTheme,
-    tab: LessonCategory,
-    onTab: (LessonCategory) -> Unit,
-    onOpen: (String) -> Unit,
-    onBack: () -> Unit,
-) {
-    val colors = Ivory.colors
-    val total = all.values.sumOf { it.size }
-    val done = all.values.flatten().count { it.id in completed }
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconAction(IvoryIcons.Back, "Back", onClick = onBack)
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Learn", style = MaterialTheme.typography.displaySmall, color = colors.textPrimary)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "From your first move to grandmaster ideas: openings, tactics, mates, strategy and endgames.",
-                    style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            ProgressRing(done, total)
-        }
-        Spacer(Modifier.height(14.dp))
-        CategoryTabs(all, completed, tab, onTab)
-        AnimatedContent(
-            targetState = tab,
-            transitionSpec = {
-                val forward = targetState.ordinal > initialState.ordinal
-                (fadeIn(tween(260, delayMillis = 40)) + slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 420f)) { if (forward) it / 5 else -it / 5 }) togetherWith
-                    (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { if (forward) -it / 8 else it / 8 })
-            },
-            label = "tab",
-            modifier = Modifier.weight(1f),
-        ) { category ->
-            val lessons = all[category].orEmpty()
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "blurb") {
-                    Text(category.blurb, style = MaterialTheme.typography.bodySmall, color = colors.textTertiary, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
-                }
-                var order = 0
-                lessons.groupBy { it.section }.forEach { (section, sectionLessons) ->
-                    item(key = "s-$section") { SectionHeader(section, sectionLessons.size) }
-                    items(sectionLessons, key = { it.id }) { lesson ->
-                        LessonCard(lesson, lesson.id in completed, theme, order++) { onOpen(lesson.id) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryTabs(
-    all: Map<LessonCategory, List<Lesson>>,
-    completed: Set<String>,
-    selected: LessonCategory,
-    onSelect: (LessonCategory) -> Unit,
-) {
-    val colors = Ivory.colors
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(selected) { listState.animateScrollToItem((all.keys.indexOf(selected) - 1).coerceAtLeast(0)) }
-    androidx.compose.foundation.lazy.LazyRow(
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-    ) {
-        items(all.keys.toList(), key = { it.name }) { category ->
-            val active = category == selected
-            val bg by androidx.compose.animation.animateColorAsState(if (active) colors.accent else colors.surfaceRaised, tween(220), label = "tabBg")
-            val fg by androidx.compose.animation.animateColorAsState(if (active) colors.onAccent else colors.textPrimary, tween(220), label = "tabFg")
-            val lessons = all[category].orEmpty()
-            val finished = lessons.count { it.id in completed }
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(bg)
-                    .border(1.dp, if (active) Color.Transparent else colors.hairline, RoundedCornerShape(50))
-                    .pressable(pressedScale = 0.95f) { onSelect(category) }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(category.title, style = MaterialTheme.typography.labelLarge, color = fg)
-                Spacer(Modifier.width(6.dp))
-                Text("$finished/${lessons.size}", style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.7f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionHeader(section: String, count: Int) {
-    val colors = Ivory.colors
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(section.uppercase(), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.3.sp), color = colors.accent, modifier = Modifier.weight(1f))
-        Text("$count", style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
-    }
-}
-
-/** Colour-coded audience badge. */
-@Composable
-private fun LevelBadge(level: Level) {
-    val tint = when (level) {
-        Level.BEGINNER -> Color(0xFF5FB98A)
-        Level.INTERMEDIATE -> Color(0xFF6E9FE0)
-        Level.ADVANCED -> Color(0xFFD9A35A)
-        Level.MASTER -> Color(0xFFD9667A)
-    }
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(tint.copy(alpha = 0.14f))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(5.dp).clip(CircleShape).background(tint))
-        Spacer(Modifier.width(4.dp))
-        Text(level.label, style = MaterialTheme.typography.labelSmall, color = tint)
-    }
-}
-
-@Composable
-private fun LessonCard(lesson: Lesson, completed: Boolean, theme: BoardTheme, order: Int, onClick: () -> Unit) {
-    val colors = Ivory.colors
-    val motion = app.ivory.chess.ui.theme.LocalMotionEnabled.current
-    val appear = remember { Animatable(if (motion) 0f else 1f) }
-    LaunchedEffect(Unit) {
-        if (!motion) return@LaunchedEffect
-        kotlinx.coroutines.delay((order.coerceAtMost(10) * 35).toLong())
-        appear.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 300f))
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                alpha = appear.value
-                translationY = (1f - appear.value) * 24.dp.toPx()
-            }
-            .shadow(8.dp, RoundedCornerShape(20.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.hairline, RoundedCornerShape(20.dp))
-            .pressable(pressedScale = 0.97f, onClick = onClick)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MiniBoard(lesson.previewFen, theme, Modifier.size(68.dp).clip(RoundedCornerShape(12.dp)))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(lesson.title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(2.dp))
-            Text(lesson.summary, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LevelBadge(lesson.level)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "${lesson.steps.size} ${if (lesson.steps.size == 1) "step" else "steps"}",
-                    style = MaterialTheme.typography.labelSmall, color = colors.textTertiary,
-                )
-            }
-        }
-        Box(
-            Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(if (completed) colors.accent else colors.surfaceSunken),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (completed) IvoryIcons.Check else IvoryIcons.ChevronRight, null,
-                tint = if (completed) colors.onAccent else colors.textSecondary, modifier = Modifier.size(16.dp),
-            )
-        }
     }
 }
 
@@ -374,18 +189,28 @@ private fun LessonPlayer(state: LessonUiState, vm: LearnViewModel, theme: BoardT
     }
 }
 
+/** Lesson progress as a row of slim segments: done, current (filling) and still to come. */
 @Composable
 private fun StepDots(index: Int, count: Int) {
     val colors = Ivory.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(count) { i ->
-            val width by animateFloatAsState(if (i == index) 18f else 6f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "dot")
+            val fill by animateFloatAsState(if (i <= index) 1f else 0f, spring(dampingRatio = 0.85f, stiffness = 300f), label = "segment")
+            val width = if (count > 8) 8.dp else 14.dp
             Box(
                 Modifier
-                    .size(width = width.dp, height = 6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(if (i <= index) colors.accent else colors.textTertiary.copy(alpha = 0.35f)),
-            )
+                    .size(width = width, height = 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.textTertiary.copy(alpha = 0.28f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(fill.coerceIn(0.001f, 1f))
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (i == index) colors.accent else colors.accent.copy(alpha = 0.6f)),
+                )
+            }
         }
     }
 }

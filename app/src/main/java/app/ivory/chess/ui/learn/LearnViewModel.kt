@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.ivory.chess.IvoryApplication
+import app.ivory.chess.audio.Cue
 import app.ivory.chess.audio.Feedback
 import app.ivory.chess.domain.engine.ChessGame
 import app.ivory.chess.domain.engine.EndReason
@@ -85,8 +86,8 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(LessonUiState(completed = settingsStore.settings.value.completedLessons))
     val state: StateFlow<LessonUiState> = _state.asStateFlow()
 
-    private val _feedback = MutableSharedFlow<Feedback>(extraBufferCapacity = 16)
-    val feedback: SharedFlow<Feedback> = _feedback.asSharedFlow()
+    private val _feedback = MutableSharedFlow<Cue>(extraBufferCapacity = 16)
+    val feedback: SharedFlow<Cue> = _feedback.asSharedFlow()
 
     val catalog = LessonLibrary.byCategory()
 
@@ -287,7 +288,7 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
                     delay(650)
                     goodSquare = null
                     val reply = game.findSan(step.solution[puzzleIndex])
-                    if (reply != null) apply(reply)
+                    if (reply != null) apply(reply, haptic = false)
                     puzzleIndex++
                     busy = false
                     message = "Your move"
@@ -336,7 +337,7 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
         job = viewModelScope.launch {
             while (puzzleIndex < step.solution.size) {
                 val move = game.findSan(step.solution[puzzleIndex]) ?: break
-                apply(move)
+                apply(move, haptic = false)
                 puzzleIndex++
                 publish()
                 delay(750)
@@ -369,7 +370,8 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
         val step = lesson?.steps?.getOrNull(stepIndex) as? LessonStep.Demo ?: return
         if (demoPly >= step.moves.size) return
         val move = game.findSan(step.moves[demoPly].san) ?: return
-        apply(move)
+        // Autoplay is watched, not touched.
+        apply(move, haptic = !autoplay)
         demoPly++
         if (demoPly == step.moves.size) {
             stepDone = true
@@ -422,7 +424,7 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
 
     // --------------------------------------------------------------------------------- helpers
 
-    private fun apply(move: Move): MoveRecord {
+    private fun apply(move: Move, haptic: Boolean = true): MoveRecord {
         val record = game.play(move)
         pieces = tracker.update(pieces, game.board(), PieceTracker.forwardHints(move))
         lastMove = move.from to move.to
@@ -439,6 +441,7 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
                 record.captured != Piece.NONE -> Feedback.CAPTURE
                 else -> Feedback.MOVE
             },
+            haptic,
         )
         return record
     }
@@ -462,8 +465,8 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun emit(f: Feedback) {
-        _feedback.tryEmit(f)
+    private fun emit(f: Feedback, haptic: Boolean = true) {
+        _feedback.tryEmit(Cue(f, haptic))
     }
 
     private fun publish() {

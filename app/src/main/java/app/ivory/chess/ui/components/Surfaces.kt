@@ -251,13 +251,28 @@ fun ThemeSwatch(theme: BoardTheme, selected: Boolean, modifier: Modifier = Modif
                 .padding(4.dp)
                 .clip(RoundedCornerShape(10.dp)),
         ) {
+            // A corner of the real board: the same veneer, stone or marble as the squares in play.
+            val lightMap = remember(theme.material) { app.ivory.chess.ui.board.BoardTextures.map(theme.material) }
+            val darkMap = remember(theme.material) {
+                app.ivory.chess.ui.board.BoardTextures.map(theme.material, across = theme.material == app.ivory.chess.ui.theme.SurfaceMaterial.WOOD)
+            }
             Canvas(Modifier.fillMaxSize()) {
                 val sq = size.width / 4f
                 for (r in 0 until 4) for (f in 0 until 4) {
-                    drawRect(if (Square.isLight(Square.of(f, r))) theme.light else theme.dark, Offset(f * sq, (3 - r) * sq), Size(sq, sq))
+                    val light = Square.isLight(Square.of(f, r))
+                    val x0 = (f * sq).toInt()
+                    val y0 = ((3 - r) * sq).toInt()
+                    drawImage(
+                        if (light) lightMap else darkMap,
+                        srcOffset = androidx.compose.ui.unit.IntOffset(f * 112 + 20, r * 112 + 20),
+                        srcSize = androidx.compose.ui.unit.IntSize(96, 96),
+                        dstOffset = androidx.compose.ui.unit.IntOffset(x0, y0),
+                        dstSize = androidx.compose.ui.unit.IntSize(((f + 1) * sq).toInt() - x0, ((4 - r) * sq).toInt() - y0),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(if (light) theme.light else theme.dark, androidx.compose.ui.graphics.BlendMode.Modulate),
+                    )
                 }
                 drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.12f), Color.Transparent)))
-                translate(sq, sq) {
+                translate(sq, sq * 0.9f) {
                     drawPiece(Piece.of(Piece.WHITE, Piece.KNIGHT), extent = Size(sq * 2f, sq * 2f))
                 }
             }

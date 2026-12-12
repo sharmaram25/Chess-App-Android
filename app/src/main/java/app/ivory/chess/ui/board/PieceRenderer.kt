@@ -4,165 +4,127 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import app.ivory.chess.domain.engine.Piece
-
-/** Material for one side's pieces. */
-internal class PieceMaterial(
-    val top: Color,
-    val bottom: Color,
-    val shade: Color,
-    val outline: Color,
-    val rim: Color,
-    val specular: Color,
-    val detail: Color,
-) {
-    val bodyBrush = Brush.verticalGradient(listOf(top, bottom), startY = 4f, endY = 92f)
-}
-
-internal object PieceMaterials {
-    val White = PieceMaterial(
-        top = Color(0xFFFFFDF7),
-        bottom = Color(0xFFD5C7AC),
-        shade = Color(0x5C6A5434),
-        outline = Color(0xE62B261E),
-        rim = Color(0x00FFFFFF),
-        specular = Color(0xCCFFFFFF),
-        detail = Color(0xFF3A3226),
-    )
-    val Black = PieceMaterial(
-        top = Color(0xFF5B616D),
-        bottom = Color(0xFF14161B),
-        shade = Color(0x80000000),
-        outline = Color(0xFF060709),
-        rim = Color(0x33FFFFFF),
-        specular = Color(0x8CFFFFFF),
-        detail = Color(0xE6D4D8E0),
-    )
-
-    fun of(color: Int) = if (color == Piece.WHITE) White else Black
-}
-
-private val OutlineStroke = Stroke(width = 2.3f, join = StrokeJoin.Round, cap = StrokeCap.Round)
-private val RimStroke = Stroke(width = 0.8f, join = StrokeJoin.Round)
+import kotlin.math.roundToInt
 
 /**
- * Draws [piece] filling the current draw area.
- * @param lift 0 = resting on the board, 1 = fully picked up (shadow drops and softens).
+ * Draws [piece] filling [extent] (centred in it when not square).
+ * @param lift 0 = resting on the board, 1 = fully picked up (the shadow drops away and softens).
  * @param shadow whether to draw the contact shadow (off for tiny HUD glyphs).
+ * @param fit crop to the piece's own outline and fill [extent] with it, for icons; otherwise the
+ *   piece stands in its square at its true height, a pawn well below a king.
  */
 internal fun DrawScope.drawPiece(
     piece: Int,
     lift: Float = 0f,
     shadow: Boolean = true,
     alpha: Float = 1f,
-    extent: androidx.compose.ui.geometry.Size = size,
+    extent: Size = size,
+    fit: Boolean = false,
 ) {
-    val art = PieceArt.of(Piece.type(piece))
-    val material = PieceMaterials.of(Piece.color(piece))
-    val unit = extent.minDimension / 100f
-    val dx = (extent.width - extent.minDimension) / 2f
-    val dy = (extent.height - extent.minDimension) / 2f
-
-    withTransform({
-        translate(dx, dy)
-        scale(unit, unit, pivot = Offset.Zero)
-    }) {
-        if (shadow) drawContactShadow(lift, alpha)
-        for (part in art.parts) {
-            val b = part.bounds
-            drawPath(part.path, material.bodyBrush, alpha = alpha)
-            // Cylindrical shading: light wraps from the upper left, falls off to the right.
-            drawPath(
-                part.path,
-                Brush.horizontalGradient(
-                    0f to Color.White.copy(alpha = 0.20f),
-                    0.32f to Color.Transparent,
-                    0.62f to Color.Transparent,
-                    1f to material.shade,
-                    startX = b.left,
-                    endX = b.right,
-                ),
-                alpha = alpha,
-            )
-            if (part.sphere) {
-                drawPath(
-                    part.path,
-                    Brush.radialGradient(
-                        listOf(material.specular, Color.Transparent),
-                        center = Offset(b.left + b.width * 0.36f, b.top + b.height * 0.30f),
-                        radius = b.maxDimension * 0.55f,
-                    ),
-                    alpha = alpha,
-                )
-            }
-            drawPath(part.path, material.outline, style = OutlineStroke, alpha = alpha)
-            if (material.rim.alpha > 0f) drawPath(part.path, material.rim, style = RimStroke, alpha = alpha)
-        }
-        // Lacquer sheen: a soft vertical glint down the lit side, clipped to the silhouette.
-        clipPath(art.silhouette) {
-            drawRect(
-                Brush.horizontalGradient(
-                    0f to Color.Transparent,
-                    0.5f to Color.White.copy(alpha = if (material === PieceMaterials.White) 0.32f else 0.16f),
-                    1f to Color.Transparent,
-                    startX = 31f,
-                    endX = 43f,
-                ),
-                topLeft = Offset(31f, 0f),
-                size = androidx.compose.ui.geometry.Size(12f, 100f),
-                alpha = alpha,
-            )
-        }
-        for (d in art.details) {
-            if (d.stroke > 0f) {
-                drawPath(d.path, material.detail, style = Stroke(width = d.stroke, cap = StrokeCap.Round), alpha = alpha)
-            } else {
-                drawPath(d.path, material.detail, alpha = alpha)
-            }
-        }
+    if (fit) {
+        drawFitted(piece, alpha, extent)
+        return
     }
+    val s = extent.minDimension
+    if (s < 1f) return
+    val dx = (extent.width - s) / 2f
+    val dy = (extent.height - s) / 2f
+    // Reading the revision makes this draw again when a newly sculpted piece arrives.
+    PieceAtlas.revision.intValue
+    val px = s.roundToInt()
+    val image = PieceAtlas.image(piece, px) ?: return
+    if (shadow) drawContactShadow(Piece.type(piece), lift, alpha, dx, dy, s)
+    drawImage(
+        image,
+        srcOffset = IntOffset.Zero,
+        srcSize = IntSize(image.width, image.height),
+        dstOffset = IntOffset(dx.roundToInt(), dy.roundToInt()),
+        dstSize = IntSize(px, px),
+        alpha = alpha,
+        filterQuality = FilterQuality.High,
+    )
 }
 
-/** Soft elliptical shadow under the plinth; spreads and fades as the piece lifts. */
-private fun DrawScope.drawContactShadow(lift: Float, alpha: Float) {
-    val spread = 1f + lift * 0.35f
-    val strength = (0.42f - lift * 0.22f) * alpha
-    translate(lift * 3f, 88f + lift * 7f) {
-        scale(1f, 0.2f, pivot = Offset(50f, 0f)) {
-            drawCircle(
-                Brush.radialGradient(
-                    0f to Color.Black.copy(alpha = strength),
-                    0.55f to Color.Black.copy(alpha = strength * 0.55f),
-                    1f to Color.Transparent,
-                    center = Offset(50f, 0f),
-                    radius = 36f * spread,
-                ),
-                radius = 36f * spread,
-                center = Offset(50f, 0f),
-            )
-        }
+/** The piece cropped to its outline, scaled to fill most of [extent] and centred in it. */
+private fun DrawScope.drawFitted(piece: Int, alpha: Float, extent: Size) {
+    PieceAtlas.revision.intValue
+    val box = PieceAtlas.outline(piece)
+    val image = PieceAtlas.image(piece, (extent.minDimension * 1.6f).roundToInt()) ?: return
+    if (box == null) {
+        drawImage(image, dstSize = IntSize(extent.width.roundToInt(), extent.height.roundToInt()), alpha = alpha, filterQuality = FilterQuality.High)
+        return
+    }
+    val w = image.width
+    val src = IntOffset((box[0] * w).roundToInt(), (box[1] * w).roundToInt())
+    val srcSize = IntSize(((box[2] - box[0]) * w).roundToInt().coerceAtLeast(1), ((box[3] - box[1]) * w).roundToInt().coerceAtLeast(1))
+    val scale = minOf(extent.width * 0.9f / srcSize.width, extent.height * 0.9f / srcSize.height)
+    val dw = srcSize.width * scale
+    val dh = srcSize.height * scale
+    drawImage(
+        image,
+        srcOffset = src,
+        srcSize = srcSize,
+        dstOffset = IntOffset(((extent.width - dw) / 2f).roundToInt(), ((extent.height - dh) / 2f).roundToInt()),
+        dstSize = IntSize(dw.roundToInt(), dh.roundToInt()),
+        alpha = alpha,
+        filterQuality = FilterQuality.High,
+    )
+}
+
+/**
+ * A soft shadow pooled under the foot, sized to the piece and falling down and to the right,
+ * away from the key light. As the piece lifts it spreads, drifts and fades.
+ */
+private fun DrawScope.drawContactShadow(type: Int, lift: Float, alpha: Float, dx: Float, dy: Float, s: Float) {
+    val unit = s / 100f
+    val foot = PieceAtlas.footRadius(type)
+    val spread = 1f + lift * 0.4f
+    val radius = (foot * app.ivory.chess.ui.board.sculpt.WIDTH_SCALE + 3.5f) * spread * unit
+    val strength = (0.46f - lift * 0.26f) * alpha
+    val center = Offset(dx + (50f + 1.5f + lift * 4f) * unit, dy + (91.5f + lift * 6f) * unit)
+    scale(1f, 0.32f, pivot = center) {
+        drawCircle(
+            Brush.radialGradient(
+                0f to Color.Black.copy(alpha = strength),
+                0.55f to Color.Black.copy(alpha = strength * 0.5f),
+                1f to Color.Transparent,
+                center = center,
+                radius = radius,
+            ),
+            radius = radius,
+            center = center,
+        )
     }
 }
 
 /** A flat silhouette of [piece] in [color], used for captured-piece tallies. */
 internal fun DrawScope.drawPieceSilhouette(piece: Int, color: Color) {
-    val art = PieceArt.of(Piece.type(piece))
-    val unit = size.minDimension / 100f
-    withTransform({
-        translate((size.width - size.minDimension) / 2f, (size.height - size.minDimension) / 2f)
-        scale(unit, unit, pivot = Offset.Zero)
-    }) {
-        drawPath(art.silhouette, color)
+    val s = size.minDimension
+    val px = s.roundToInt()
+    if (px < 1) return
+    PieceAtlas.revision.intValue
+    val image = PieceAtlas.image(piece, px) ?: return
+    translate((size.width - s) / 2f, (size.height - s) / 2f) {
+        drawImage(
+            image,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(image.width, image.height),
+            dstSize = IntSize(px, px),
+            colorFilter = ColorFilter.tint(color, BlendMode.SrcIn),
+            filterQuality = FilterQuality.High,
+        )
     }
 }
 
@@ -171,8 +133,8 @@ fun PieceSilhouette(piece: Int, color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) { drawPieceSilhouette(piece, color) }
 }
 
-/** A standalone piece glyph, e.g. for HUD bars, pickers and lesson cards. */
+/** A standalone piece glyph, e.g. for pickers and cards; [fit] fills the space, for icons. */
 @Composable
-fun PieceGlyph(piece: Int, modifier: Modifier = Modifier, shadow: Boolean = false, alpha: Float = 1f) {
-    Canvas(modifier) { drawPiece(piece, shadow = shadow, alpha = alpha) }
+fun PieceGlyph(piece: Int, modifier: Modifier = Modifier, shadow: Boolean = false, alpha: Float = 1f, fit: Boolean = false) {
+    Canvas(modifier) { drawPiece(piece, shadow = shadow, alpha = alpha, fit = fit) }
 }

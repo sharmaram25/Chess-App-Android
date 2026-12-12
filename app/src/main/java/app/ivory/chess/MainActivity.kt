@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
                                 onLearn = { nav.push(Route.Learn) },
                                 onClassic = { nav.push(Route.Lesson("opera-game")) },
                                 onSettings = { nav.push(Route.Settings) },
+                                nextLesson = LessonLibrary.lessons.firstOrNull { it.id !in settings.completedLessons }?.title,
                             )
                             Route.BotSetup -> BotSetupScreen(
                                 settings = settings,

@@ -216,7 +216,7 @@ private fun Avatar(info: PlayerInfo, active: Float, diameter: androidx.compose.u
             .border(1.5.dp, lerp(colors.hairline, colors.accent, active), CircleShape)
             .padding(5.dp),
     ) {
-        PieceGlyph(Piece.of(info.color, info.avatarType), Modifier.fillMaxSize())
+        PieceGlyph(Piece.of(info.color, info.avatarType), Modifier.fillMaxSize(), fit = true)
     }
 }
 

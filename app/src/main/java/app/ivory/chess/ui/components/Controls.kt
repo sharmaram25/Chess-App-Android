@@ -79,9 +79,10 @@ fun Modifier.pressable(
     )
     val view = androidx.compose.ui.platform.LocalView.current
     val haptics = app.ivory.chess.ui.theme.LocalHapticsEnabled.current
-    // A crisp tick the instant the finger lands: the control feels physical before it acts.
+    // The lightest tick the instant the finger lands: the control feels physical before it acts,
+    // without the firm click a key press would give.
     androidx.compose.runtime.LaunchedEffect(pressed) {
-        if (pressed && enabled && haptics) view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        if (pressed && enabled && haptics) view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
     }
     this
         .graphicsLayer {

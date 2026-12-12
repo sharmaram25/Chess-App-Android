@@ -86,10 +86,10 @@ fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit,
                 Spacer(Modifier.height(22.dp))
                 SectionLabel("Sound & touch", Modifier.entrance(4))
                 IvoryCard(Modifier.fillMaxWidth().entrance(5)) {
-                    ToggleRow("Sound effects", settings.soundOn, "Wooden clicks, captures, checks and chimes") {
+                    ToggleRow("Sound effects", settings.soundOn, "Felt-soft wooden placements and gentle chimes") {
                         update { it.copy(soundOn = !it.soundOn) }
                     }
-                    ToggleRow("Haptics", settings.hapticsOn, "Taps, moves, checks and dragging over squares") {
+                    ToggleRow("Haptics", settings.hapticsOn, "Light touches for your moves; the opponent's are heard, not felt") {
                         update { it.copy(hapticsOn = !it.hapticsOn) }
                     }
                 }
@@ -104,19 +104,20 @@ fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit,
                 Spacer(Modifier.height(22.dp))
                 SectionLabel("About", Modifier.entrance(8))
                 IvoryCard(Modifier.fillMaxWidth().entrance(9)) {
-                    Text("Ivory Chess ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                    Text("Created by Ram Sharma", style = MaterialTheme.typography.labelMedium, color = colors.accent)
+                    app.ivory.chess.ui.brand.IvoryWordmark(scale = 1.15f)
+                    Spacer(Modifier.height(14.dp))
+                    Text("Version ${BuildConfig.VERSION_NAME} · Created by Ram Sharma", style = MaterialTheme.typography.labelMedium, color = colors.accent)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "A self-contained engine: legal move generation verified by perft, alpha-beta search with a " +
                             "transposition table, quiescence and iterative deepening, an opening book, and a parallel " +
-                            "game reviewer. Everything runs on your phone.",
+                            "game reviewer. The Staunton pieces are sculpted and lit on your phone. Nothing leaves it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Open source under the MIT License.",
+                        "Set in Cormorant Garamond and Inter (SIL Open Font License). Open source under the MIT License.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textTertiary,
                     )
@@ -133,7 +134,7 @@ private fun RecordRow(d: Difficulty, settings: Settings) {
     val r = settings.record(d)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(34.dp).clip(CircleShape).background(colors.surfaceSunken).padding(4.dp)) {
-            PieceGlyph(Piece.of(Piece.WHITE, d.pieceType), Modifier.size(26.dp))
+            PieceGlyph(Piece.of(Piece.WHITE, d.pieceType), Modifier.size(26.dp), fit = true)
         }
         Spacer(Modifier.width(12.dp))
         Text(d.label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))

@@ -90,6 +90,8 @@ fun HomeScreen(
     onLearn: () -> Unit,
     onClassic: () -> Unit,
     onSettings: () -> Unit,
+    /** Title of the next unfinished lesson, shown on the Learn card. */
+    nextLesson: String? = null,
 ) {
     val colors = Ivory.colors
     IvoryBackground {
@@ -101,14 +103,12 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 18.dp)) {
-                Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PieceGlyph(Piece.of(Piece.WHITE, Piece.PAWN), Modifier.size(24.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("ivory", style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp, letterSpacing = (-0.5).sp), color = colors.textPrimary)
+                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                    app.ivory.chess.ui.brand.IvoryWordmark()
                     Spacer(Modifier.weight(1f))
                     IconAction(IvoryIcons.Gear, "Settings", onClick = onSettings)
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(greeting(), style = MaterialTheme.typography.displaySmall, color = colors.textPrimary, modifier = Modifier.entrance(0))
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -129,7 +129,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FriendCard(Modifier.weight(1f).entrance(index++), onPassAndPlay)
-                    LearnCard(lessonsDone, lessonsTotal, Modifier.weight(1f).entrance(index++), onLearn)
+                    LearnCard(lessonsDone, lessonsTotal, nextLesson, Modifier.weight(1f).entrance(index++), onLearn)
                 }
                 Spacer(Modifier.height(12.dp))
                 ClassicCard(settings, Modifier.entrance(index), onClassic)
@@ -282,7 +282,7 @@ private fun FriendCard(modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LearnCard(done: Int, total: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun LearnCard(done: Int, total: Int, next: String?, modifier: Modifier, onClick: () -> Unit) {
     val colors = Ivory.colors
     IvoryCard(modifier.height(176.dp), onClick = onClick) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -290,7 +290,7 @@ private fun LearnCard(done: Int, total: Int, modifier: Modifier, onClick: () -> 
         }
         Spacer(Modifier.height(8.dp))
         Text("Learn", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-        Text("Openings, tactics, mates", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(next?.let { "Next: $it" } ?: "Openings, tactics, mates", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

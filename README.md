@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="docs/screenshots/pieces-hero.png" alt="Ivory Chess pieces" width="450" />
+<img src="docs/screenshots/pieces-hero.png" alt="The Ivory Staunton set, sculpted and lit by the app" width="450" />
 
 # Ivory Chess
 
 **A quiet, tactile chess app for Android.**
 
-Hand-sculpted vector pieces, a board that feels physical under your finger, an engine that plays
-from Novice to Grandmaster, a move-by-move review of every game you finish, and 137 lessons that
-take you from your first move to master-level ideas. No ads, no accounts, no network. Everything
-runs on your phone.
+A Staunton set sculpted and lit on your phone, boards of real veneer and stone, felt-soft sounds,
+an engine that plays from Novice to Grandmaster, a move-by-move review of every game you finish,
+and 137 lessons that take you from your first move to master-level ideas. No ads, no accounts,
+no network. Everything runs on your phone.
 
 Created by **Ram Sharma**
 
@@ -40,6 +40,38 @@ Created by **Ram Sharma**
 </table>
 
 ## Features
+
+### The pieces
+
+The Ivory set is a Staunton pattern, after Jaques' 1849 original as it is still made for
+tournament play, and it is sculpted by the app itself rather than drawn:
+
+- **Turned, not drawn.** Each piece is a lathe profile (radius by height) built from real Staunton
+  anatomy: a broad moulded foot of torus, cove and bead, a collar under the head of the king,
+  queen, bishop and pawn, the king's cross pattée, the queen's coronet of eight points, the
+  bishop's mitre cleft on the diagonal and the rook's squat crenellated turret
+- **The knight is carved**, after the horse heads of the Parthenon marbles: a relief with an
+  exact distance-transform volume, then a jowl, an eye in its socket, nostril, mouth and a mane
+  of locks cut into it
+- **Graded like a real set.** Heights follow FIDE's recommended proportions (king 9.5 cm down to
+  pawn 5 cm), gently compressed to fit a square
+- **Lit like an object.** A camera tilted 16 degrees shows the tops of feet and collars as
+  ellipses; key, fill and rim lights, a two-lobe lacquer, crease occlusion and fine grain give
+  warm ivory and glossy ebony
+- Rendered once per install in the background, cached on disk, and drawn as images, so the board
+  stays at full frame rate
+
+### Sound and touch
+
+- **Felt-soft sounds.** Every effect is synthesised from a model of a felted piece set down on a
+  wooden board: a soft contact pulse exciting damped wooden modes and the table beneath, in a
+  small warm room. Musical cues are felted-mallet marimba tones instead of glassy bells. Moves sit
+  around 500 Hz with no hard-edged click (a test measures it), and each sound has its own level
+- **Light, matched haptics.** On devices with haptic primitives every event is a soft composition
+  timed to its sound: low ticks for pieces, two for castling, a gentle thud for check, a slow swell
+  at the end of a game. Nothing falls back to a long-press buzz
+- **Your opponent's moves are heard, not felt**, and neither are scripted lesson replies: only
+  your own hand vibrates
 
 ### Play the computer
 
@@ -83,7 +115,10 @@ lies flat between you.
 
 ### Learn
 
-137 lessons in seven tracks, each tagged Beginner, Intermediate, Advanced or Master:
+The Learn page is a path: overall progress at the top, a carousel of tracks (each with its
+sculpted emblem and progress), the next lesson offered up front, level filters, and every lesson
+on a timeline that fills in as you go. 137 lessons in seven tracks, each tagged Beginner,
+Intermediate, Advanced or Master:
 
 - **Foundations**: how every piece moves, check, mate and stalemate, castling, en passant, promotion
 - **Openings**: more than 50 systems with their main variations, from the Ruy Lopez and the
@@ -103,12 +138,15 @@ in the test suite, so a lesson can never show an illegal move.
 ### The board
 
 - Spring-animated pieces that glide between squares and never teleport, including on undo
-- Tap to move or drag and drop; a lifted piece grows and casts a deeper shadow
+- Tap to move or drag and drop; a lifted piece grows and its shadow drops away and softens
 - Soft dots for quiet moves, corner marks for captures, and haptic ticks as you drag over legal squares
-- A crimson glow and a heavy haptic thud for check; a checkmated king topples over
+- A crimson glow and a gentle haptic thud for check; a checkmated king topples over
 - Captured pieces break into shards; promotion picks happen right on the board
 - A light along the board's edge and a raised player card show whose move it is
-- Four board materials: Ivory & Slate, Walnut, Sage and Graphite, in dark, light or system theme
+- Four boards with real surfaces: honed Ivory & Slate stone, Walnut (maple and walnut veneers, the
+  grain crossing between light and dark squares as on an inlaid board, every square cut from a
+  different part of the timber), Sage linen and veined Graphite marble, each with an inlay line
+  inside its frame, in dark, light or system theme
 
 ### Everything else
 
@@ -117,12 +155,12 @@ closed, synthesised sound effects, and respect for the system's reduced-motion s
 
 - **Predictive back**: on Android 14 and later the back gesture scrubs the page transition
   under your finger, so the previous page is already in view before you let go
-- **Haptics shaped like the sounds**: on devices with haptic primitives, castling lands as two
-  taps, a capture knocks twice, check is a heavy thud and the end of a game swells and lands
 - **TalkBack**: every square announces its name, piece and state (selected, legal move, last
   move, check, review verdict) and can be activated to play
-- A serif display face for headings, a dithered background that never bands on 8-bit panels,
-  and a short fall of gold when you win
+- **Brand and type**: the mark is the sculpted ivory pawn in a gold ring (it is also the launcher
+  icon and splash). Titles are set in Cormorant Garamond, everything else in Inter with tabular
+  figures; both are bundled under the SIL Open Font License
+- A dithered background that never bands on 8-bit panels, and a short fall of gold when you win
 
 ## Download
 
@@ -131,9 +169,9 @@ closed, synthesised sound effects, and respect for the system's reduced-motion s
 page. Open the file on an Android 8.0+ device; you may need to allow installs from your browser
 or file manager.
 
-Version 1.1.0 is the first build signed with the Ivory Chess release key (1.0.0 was signed with
-a debug key). If 1.0.0 is installed, uninstall it once before installing 1.1.0; later versions
-update in place.
+Releases from 1.1.0 on are signed with the Ivory Chess release key and update in place. 1.0.0
+was signed with a debug key: if it is installed, uninstall it once before installing a newer
+version.
 
 ## Building from source
 
@@ -171,8 +209,13 @@ produces an APK that installs straight away.
 The suite includes perft on six standard reference positions, 400 randomised full games that
 check notation, hashing and undo after every move, engine tests (mates, tactics, endgame
 conversion and time limits), game-review tests (the winning-chances model, scholar's mate,
-a hung queen, forced replies, drawn endings and Morphy's Opera Game) and screenshot tests for
-every page, including the review in progress and complete.
+a hung queen, forced replies, drawn endings and Morphy's Opera Game), sound tests (levels,
+softness and the absence of a hard click, with WAV previews written to
+`app/build/sfx-preview`), a render of the whole piece set checked for graded heights (contact
+sheet in `app/build/pieces-preview`) and screenshot tests for every page.
+
+The launcher icon is rendered by the same sculptor: `BrandAssetsTest` writes the foreground for
+every density to `app/build/brand`, from where it was copied into `res/mipmap-*`.
 
 Kotlin warnings are treated as errors.
 
@@ -184,10 +227,11 @@ Kotlin warnings are treated as errors.
 | `domain/bot` | The computer opponent: negamax alpha-beta with a transposition table, principal variation search, null-move pruning, late move reductions, quiescence, MVV-LVA ordering, tapered piece-square evaluation and an opening book |
 | `domain/analysis` | Game review: a parallel analyzer (one engine per worker, positions handed out in game order), the logistic winning-chances model, move classification and accuracy |
 | `domain/learn` | The lesson library, written in a compact PGN-like format |
-| `ui/board` | Vector piece artwork, the animated board and piece identity tracking |
+| `ui/board` | The animated board, piece identity tracking, the piece atlas and board surfaces |
+| `ui/board/sculpt` | The piece sculptor: lathe and relief geometry, z-buffered splatting, lighting and materials, and the Staunton set itself (pure Kotlin) |
 | `ui/home`, `ui/game`, `ui/learn`, `ui/settings` | Screens and their view models |
-| `ui/nav`, `ui/components`, `ui/theme` | Navigation, the shared design system and themes |
-| `audio` | Synthesised sound effects and haptics |
+| `ui/nav`, `ui/components`, `ui/theme`, `ui/brand` | Navigation, the shared design system, type and themes, and the brand mark |
+| `audio` | Sound synthesis (pure Kotlin), playback and haptic compositions |
 | `data` | Settings and saved-game persistence |
 
 The domain layer is pure Kotlin with no Android dependencies. The UI is Jetpack Compose and

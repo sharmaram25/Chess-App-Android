@@ -50,7 +50,7 @@ val MoveQuality.symbol: String
         else -> ""
     }
 
-private val BadgeGlyphStyle = TextStyle(fontWeight = FontWeight.Black)
+private val BadgeGlyphStyle = TextStyle(fontFamily = app.ivory.chess.ui.theme.IvoryFonts.Text, fontWeight = FontWeight.Bold)
 
 /**
  * A round badge: a disc in the quality's colour with a crisp glyph, a light ring that lifts it

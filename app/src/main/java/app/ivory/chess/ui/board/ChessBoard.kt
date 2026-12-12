@@ -136,6 +136,9 @@ fun ChessBoard(
         label = "boardRotation",
     )
     val shape = RoundedCornerShape(BoardCorner)
+    val frameGrain = remember(theme.material) {
+        if (theme.material == app.ivory.chess.ui.theme.SurfaceMaterial.WOOD) BoardTextures.map(theme.material, across = true) else null
+    }
     val topLight by animateFloatAsState(if (turnEdge == TurnEdge.TOP) 1f else 0f, tween(520, easing = FastOutSlowInEasing), label = "topLight")
     val bottomLight by animateFloatAsState(if (turnEdge == TurnEdge.BOTTOM) 1f else 0f, tween(520, easing = FastOutSlowInEasing), label = "bottomLight")
     // Evaluation gauge in the left frame band: White's share fills from White's edge of the board.
@@ -166,7 +169,7 @@ fun ChessBoard(
             .shadow(elevation = 22.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(shape)
             .drawBehind {
-                drawFrame(theme)
+                drawFrame(theme, frameGrain)
                 drawTurnLine(topLight, top = true, turnColor)
                 drawTurnLine(bottomLight, top = false, turnColor)
                 drawEvalGauge(gaugeShown, gaugeFromBottom)
@@ -352,9 +355,27 @@ private fun DrawScope.drawTurnBloom(amount: Float, top: Boolean, color: Color) {
     }
 }
 
-private fun DrawScope.drawFrame(theme: BoardTheme) {
+private fun DrawScope.drawFrame(theme: BoardTheme, grain: ImageBitmap?) {
     val r = CornerRadius(BoardCorner.toPx())
     drawRoundRect(Brush.verticalGradient(listOf(theme.frameEdge, theme.frame)), cornerRadius = r)
+    if (grain != null) {
+        // The frame of a wooden board is wood too: its grain runs around the board.
+        drawRoundRect(
+            ShaderBrush(ImageShader(grain, TileMode.Repeated, TileMode.Repeated)),
+            cornerRadius = r,
+            alpha = 0.55f,
+            blendMode = androidx.compose.ui.graphics.BlendMode.Multiply,
+        )
+    }
+    // A fine inlay line where the frame meets the squares.
+    val inset = FrameWidth.toPx() - 1.1.dp.toPx()
+    drawRoundRect(
+        theme.light.copy(alpha = 0.32f),
+        topLeft = Offset(inset, inset),
+        size = Size(size.width - inset * 2, size.height - inset * 2),
+        cornerRadius = CornerRadius((BoardCorner - FrameWidth / 2).toPx() + 1.dp.toPx()),
+        style = Stroke(width = 0.8.dp.toPx()),
+    )
     // Bevel: bright top edge, dark bottom edge.
     drawRoundRect(
         Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.08f to Color.Transparent, 0.92f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.35f)),
@@ -407,14 +428,12 @@ private fun BoardSurface(state: BoardState, theme: BoardTheme, squarePx: Float, 
         if (state.lastMove != null) lastMoveAlpha.animateTo(1f, tween(260, delayMillis = 60))
     }
     val selectionAlpha by animateFloatAsState(if (state.selected != null) 1f else 0f, tween(140), label = "selection")
-    val texture = remember(theme.id) { GrainTextures.forTheme(theme) }
+    val boardPx = (squarePx * 8).toInt().coerceAtLeast(8)
+    val surface = remember(theme, boardPx) { BoardTextures.board(theme, boardPx) }
 
     Canvas(Modifier.fillMaxSize()) {
         val sq = squarePx
-        for (s in 0 until 64) {
-            drawRect(if (Square.isLight(s)) theme.light else theme.dark, squareTopLeft(s, sq), Size(sq, sq))
-        }
-        drawRect(ShaderBrush(ImageShader(texture, TileMode.Repeated, TileMode.Repeated)), alpha = (theme.grain * 12f).coerceAtMost(1f))
+        drawImage(surface, dstSize = androidx.compose.ui.unit.IntSize(boardPx, boardPx), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
 
         state.lastMove?.let { (from, to) ->
             for (s in listOf(from, to)) {
@@ -798,7 +817,7 @@ private fun ArrowLayer(arrows: List<BoardArrow>) {
 @Composable
 private fun CoordinatesOverlay(theme: BoardTheme, whiteAtBottom: Boolean, rotation: State<Float>) {
     val measurer = rememberTextMeasurer(cacheSize = 32)
-    val style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+    val style = TextStyle(fontFamily = app.ivory.chess.ui.theme.IvoryFonts.Text, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
     Canvas(Modifier.fillMaxSize()) {
         val target = if (whiteAtBottom) 0f else 180f
         val settle = (1f - abs(rotation.value - target) / 60f).coerceIn(0f, 1f)
@@ -971,40 +990,5 @@ private fun PromotionOverlay(
                 }
             }
         }
-    }
-}
-
-// ------------------------------------------------------------------------------------------------
-// Procedural grain
-// ------------------------------------------------------------------------------------------------
-
-private object GrainTextures {
-    private val wood: ImageBitmap by lazy { build(256, wood = true) }
-    private val stone: ImageBitmap by lazy { build(192, wood = false) }
-
-    fun forTheme(theme: BoardTheme): ImageBitmap = if (theme.id == "walnut") wood else stone
-
-    private fun build(size: Int, wood: Boolean): ImageBitmap {
-        val rnd = Random(if (wood) 11 else 29)
-        val pixels = IntArray(size * size)
-        // Low-frequency rows for wood fibres.
-        val rows = FloatArray(size) { rnd.nextFloat() }
-        for (i in 1 until size) rows[i] = rows[i - 1] * 0.82f + rows[i] * 0.18f
-        for (y in 0 until size) {
-            for (x in 0 until size) {
-                val n = if (wood) {
-                    val wave = sin((x * 0.045f) + rows[(y + (sin(x * 0.02f) * 6f).toInt() + size) % size] * 12f)
-                    0.5f + 0.35f * wave + (rnd.nextFloat() - 0.5f) * 0.3f
-                } else {
-                    rnd.nextFloat()
-                }
-                val light = n > 0.5f
-                val a = (abs(n - 0.5f) * 2f * 255f * 0.12f).toInt().coerceIn(0, 255)
-                val rgb = if (light) 0xFFFFFF else 0x000000
-                pixels[y * size + x] = (a shl 24) or rgb
-            }
-        }
-        val bitmap = android.graphics.Bitmap.createBitmap(pixels, size, size, android.graphics.Bitmap.Config.ARGB_8888)
-        return bitmap.asImageBitmap()
     }
 }

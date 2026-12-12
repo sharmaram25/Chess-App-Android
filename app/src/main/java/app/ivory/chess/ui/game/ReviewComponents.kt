@@ -483,7 +483,7 @@ private fun SideReport(side: SideReview, modifier: Modifier) {
                         else Brush.verticalGradient(listOf(Color(0xFF3A404C), Color(0xFF1B1F27))),
                     )
                     .padding(2.dp),
-            ) { PieceGlyph(Piece.of(side.color, side.avatarType), Modifier.fillMaxSize()) }
+            ) { PieceGlyph(Piece.of(side.color, side.avatarType), Modifier.fillMaxSize(), fit = true) }
             Spacer(Modifier.width(7.dp))
             Text(side.name, style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

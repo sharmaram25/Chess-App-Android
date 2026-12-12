@@ -9,8 +9,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import app.ivory.chess.R
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Typography
 
@@ -79,7 +82,10 @@ val AlabasterColors = IvoryColors(
     shadow = Color(0xFF3A2E1C),
 )
 
-/** A board material. Squares get a subtle procedural grain; [frame] colours the bevelled border. */
+/** What a board is made of: decides the surface detail of its squares (and, for wood, its frame). */
+enum class SurfaceMaterial { WOOD, STONE, MARBLE, LINEN }
+
+/** A board: square colours, the [material] they are cut from, and the bevelled [frame]. */
 @Immutable
 data class BoardTheme(
     val id: String,
@@ -88,7 +94,7 @@ data class BoardTheme(
     val dark: Color,
     val frame: Color,
     val frameEdge: Color,
-    val grain: Float,
+    val material: SurfaceMaterial,
     val lastMove: Color,
     val selection: Color,
     val hint: Color,
@@ -100,28 +106,28 @@ object BoardThemes {
     val Ivory = BoardTheme(
         id = "ivory", name = "Ivory & Slate",
         light = Color(0xFFE9E3D5), dark = Color(0xFF7F8A9A),
-        frame = Color(0xFF1B2029), frameEdge = Color(0xFF2B323E), grain = 0.035f,
+        frame = Color(0xFF1B2029), frameEdge = Color(0xFF2B323E), material = SurfaceMaterial.STONE,
         lastMove = Color(0x66E2B866), selection = Color(0x80E7C27A), hint = Color(0x38141A22),
         coordinateOnLight = Color(0xFF7F8A9A), coordinateOnDark = Color(0xFFE9E3D5),
     )
     val Walnut = BoardTheme(
         id = "walnut", name = "Walnut",
-        light = Color(0xFFEAD7B7), dark = Color(0xFFA77A55),
-        frame = Color(0xFF3A2618), frameEdge = Color(0xFF5A3D27), grain = 0.07f,
+        light = Color(0xFFF1DEBC), dark = Color(0xFFAE7F58),
+        frame = Color(0xFF3A2618), frameEdge = Color(0xFF5A3D27), material = SurfaceMaterial.WOOD,
         lastMove = Color(0x70F2CF6B), selection = Color(0x88F6D27E), hint = Color(0x402A1A0E),
         coordinateOnLight = Color(0xFFA77A55), coordinateOnDark = Color(0xFFEAD7B7),
     )
     val Sage = BoardTheme(
         id = "sage", name = "Sage",
         light = Color(0xFFE7E9DA), dark = Color(0xFF889A7A),
-        frame = Color(0xFF1E261C), frameEdge = Color(0xFF34402F), grain = 0.04f,
+        frame = Color(0xFF1E261C), frameEdge = Color(0xFF34402F), material = SurfaceMaterial.LINEN,
         lastMove = Color(0x66E9D36A), selection = Color(0x80F0DC7A), hint = Color(0x3A1A2416),
         coordinateOnLight = Color(0xFF889A7A), coordinateOnDark = Color(0xFFE7E9DA),
     )
     val Marble = BoardTheme(
         id = "marble", name = "Graphite Marble",
         light = Color(0xFFCDD0D6), dark = Color(0xFF5A606B),
-        frame = Color(0xFF15171B), frameEdge = Color(0xFF2A2E35), grain = 0.05f,
+        frame = Color(0xFF15171B), frameEdge = Color(0xFF2A2E35), material = SurfaceMaterial.MARBLE,
         lastMove = Color(0x6696B7E8), selection = Color(0x80A9C6F0), hint = Color(0x40101318),
         coordinateOnLight = Color(0xFF5A606B), coordinateOnDark = Color(0xFFCDD0D6),
     )
@@ -140,20 +146,48 @@ val LocalMotionEnabled = staticCompositionLocalOf { true }
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
 
 /**
- * Display and headline sizes are set in a serif, the voice of a printed chess book; everything
- * you read or tap while playing stays in the sans. Numbers use tabular figures where they change.
+ * The two voices of the brand.
+ *
+ * Cormorant Garamond, a Garamond cut for display sizes, sets titles and moments: the face of a
+ * well-printed chess book. Inter sets everything you read or tap while playing: it stays crisp at
+ * small sizes and has true tabular figures for clocks, scores and move numbers. Both are bundled
+ * (SIL Open Font License; the licences ship in assets/licenses).
+ */
+object IvoryFonts {
+    val Display = FontFamily(
+        Font(R.font.cormorant_medium, FontWeight.Medium),
+        Font(R.font.cormorant_semibold, FontWeight.SemiBold),
+        Font(R.font.cormorant_bold, FontWeight.Bold),
+        Font(R.font.cormorant_medium_italic, FontWeight.Medium, FontStyle.Italic),
+        Font(R.font.cormorant_semibold_italic, FontWeight.SemiBold, FontStyle.Italic),
+    )
+    val Text = FontFamily(
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+        Font(R.font.inter_bold, FontWeight.Bold),
+    )
+}
+
+/**
+ * Display sizes run large because Cormorant's x-height is small; Inter is tightened slightly as it
+ * grows and opened up for small capitals.
  */
 private val IvoryTypography = Typography(
-    displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 23.sp, lineHeight = 29.sp, letterSpacing = (-0.2).sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, letterSpacing = (-0.3).sp),
-    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.1).sp),
-    titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 14.sp),
-    bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 21.sp),
-    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.1.sp),
-    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.2.sp),
-    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 0.6.sp),
+    displayLarge = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 54.sp, lineHeight = 56.sp, letterSpacing = (-0.8).sp),
+    displayMedium = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-0.6).sp),
+    displaySmall = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 38.sp, lineHeight = 42.sp, letterSpacing = (-0.4).sp),
+    headlineMedium = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.3).sp),
+    headlineSmall = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 31.sp, letterSpacing = (-0.2).sp),
+    titleLarge = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = (-0.4).sp),
+    titleMedium = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = (-0.2).sp),
+    titleSmall = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = (-0.1).sp),
+    bodyLarge = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = (-0.1).sp),
+    bodyMedium = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 21.sp, letterSpacing = (-0.05).sp),
+    bodySmall = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.Normal, fontSize = 12.5.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.sp),
+    labelMedium = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.1.sp),
+    labelSmall = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp, lineHeight = 14.sp, letterSpacing = 0.9.sp),
 )
 
 @Composable

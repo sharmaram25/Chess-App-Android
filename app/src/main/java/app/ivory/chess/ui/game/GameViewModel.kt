@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.ivory.chess.IvoryApplication
+import app.ivory.chess.audio.Cue
 import app.ivory.chess.audio.Feedback
 import app.ivory.chess.domain.analysis.Eval
 import app.ivory.chess.domain.analysis.GameAnalysis
@@ -246,8 +247,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     private val _state = MutableStateFlow(GameUiState())
     val state: StateFlow<GameUiState> = _state.asStateFlow()
 
-    private val _feedback = MutableSharedFlow<Feedback>(extraBufferCapacity = 16)
-    val feedback: SharedFlow<Feedback> = _feedback.asSharedFlow()
+    private val _feedback = MutableSharedFlow<Cue>(extraBufferCapacity = 16)
+    val feedback: SharedFlow<Cue> = _feedback.asSharedFlow()
 
     private val settings: Settings get() = settingsStore.settings.value
 
@@ -587,7 +588,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     // Moves
     // ============================================================================================
 
-    private fun playMove(move: Move) {
+    /** Plays [move]. The bot's moves are heard, not felt: only the player's own hand vibrates. */
+    private fun playMove(move: Move, byBot: Boolean = false) {
         val record = game.play(move)
         pieces = tracker.update(pieces, game.board(), PieceTracker.forwardHints(move))
         if (record.captured != Piece.NONE) {
@@ -602,7 +604,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         promotion = null
         hintArrow = null
         viewPly = null
-        emit(feedbackFor(record))
+        emit(feedbackFor(record), haptic = !byBot)
         persist()
         if (game.result != null) {
             onGameOver()
@@ -644,7 +646,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
                 publish()
                 return@launch
             }
-            playMove(decision.move)
+            playMove(decision.move, byBot = true)
         }
     }
 
@@ -744,7 +746,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         } else {
             showReviewBoard(target, current)
         }
-        emit(step)
+        emit(step, haptic = step == Feedback.TICK)
     }
 
     override fun exitReview() {
@@ -953,8 +955,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         )
     }
 
-    private fun emit(f: Feedback) {
-        _feedback.tryEmit(f)
+    private fun emit(f: Feedback, haptic: Boolean = true) {
+        _feedback.tryEmit(Cue(f, haptic))
     }
 
     // ============================================================================================
