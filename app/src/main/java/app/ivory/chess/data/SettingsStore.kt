@@ -14,6 +14,13 @@ enum class SideChoice(val label: String) { WHITE("White"), RANDOM("Random"), BLA
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
+/** How quickly a moved piece travels to its square: a multiplier on every flight time. */
+enum class PiecePace(val label: String, val pace: Float) {
+    UNHURRIED("Unhurried", 1.5f),
+    NATURAL("Natural", 1f),
+    BRISK("Brisk", 0.62f),
+}
+
 /** Wins, losses and draws against one bot title. */
 @Immutable
 data class Record(val wins: Int = 0, val losses: Int = 0, val draws: Int = 0) {
@@ -36,6 +43,20 @@ data class Settings(
     val tableMode: Boolean = false,
     val completedLessons: Set<String> = emptySet(),
     val records: Map<Difficulty, Record> = emptyMap(),
+    /**
+     * Guided tours already seen (or skipped). Stored under a key earlier versions never wrote,
+     * so a player updating from one sees the tours once.
+     */
+    val toursSeen: Set<String> = emptySet(),
+    /** The material of the pieces: see [app.ivory.chess.ui.board.sculpt.PieceSet]. */
+    val pieceSetId: String = "ivory",
+    val piecePace: PiecePace = PiecePace.NATURAL,
+    /** Promote to a queen without asking. */
+    val autoQueen: Boolean = false,
+    /** Pass & play: turn the board after each move so the side to move plays from the bottom. */
+    val autoFlip: Boolean = false,
+    /** The day (epoch day) the puzzle of the day was last solved, or -1. */
+    val dailySolvedDay: Long = -1L,
 ) {
     fun record(d: Difficulty): Record = records[d] ?: Record()
 
@@ -76,6 +97,12 @@ class SettingsStore(context: Context) {
         side = enumOr(prefs.getString("side", null), SideChoice.WHITE),
         tableMode = prefs.getBoolean("tableMode", false),
         completedLessons = prefs.getStringSet("lessonsDone", emptySet())?.toSet() ?: emptySet(),
+        toursSeen = prefs.getStringSet("toursSeen", emptySet())?.toSet() ?: emptySet(),
+        pieceSetId = prefs.getString("pieceSet", "ivory") ?: "ivory",
+        piecePace = enumOr(prefs.getString("piecePace", null), PiecePace.NATURAL),
+        autoQueen = prefs.getBoolean("autoQueen", false),
+        autoFlip = prefs.getBoolean("autoFlip", false),
+        dailySolvedDay = prefs.getLong("dailySolved", -1L),
         records = Difficulty.entries.mapNotNull { d ->
             val parts = prefs.getString("record_${d.name}", null)?.split(',')?.mapNotNull { it.toIntOrNull() }
             if (parts != null && parts.size == 3) d to Record(parts[0], parts[1], parts[2]) else null
@@ -94,6 +121,12 @@ class SettingsStore(context: Context) {
             .putString("side", s.side.name)
             .putBoolean("tableMode", s.tableMode)
             .putStringSet("lessonsDone", s.completedLessons)
+            .putStringSet("toursSeen", s.toursSeen)
+            .putString("pieceSet", s.pieceSetId)
+            .putString("piecePace", s.piecePace.name)
+            .putBoolean("autoQueen", s.autoQueen)
+            .putBoolean("autoFlip", s.autoFlip)
+            .putLong("dailySolved", s.dailySolvedDay)
         for ((d, r) in s.records) edit.putString("record_${d.name}", "${r.wins},${r.losses},${r.draws}")
         edit.apply()
     }

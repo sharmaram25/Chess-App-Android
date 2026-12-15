@@ -17,6 +17,8 @@ data class SavedGame(
     /** Whether the result of this game was already added to the record. */
     val recorded: Boolean,
     val whiteAtBottom: Boolean,
+    /** A practice game's starting position; null for the standard start. */
+    val startFen: String? = null,
 )
 
 /** Persists the current game so "Continue" survives the app being closed or killed. */
@@ -35,6 +37,7 @@ class GameStore(context: Context) {
             .putLong("startedAt", game.startedAt)
             .putBoolean("recorded", game.recorded)
             .putBoolean("whiteAtBottom", game.whiteAtBottom)
+            .putString("startFen", game.startFen)
             .apply()
     }
 
@@ -51,6 +54,7 @@ class GameStore(context: Context) {
                 startedAt = prefs.getLong("startedAt", System.currentTimeMillis()),
                 recorded = prefs.getBoolean("recorded", false),
                 whiteAtBottom = prefs.getBoolean("whiteAtBottom", true),
+                startFen = prefs.getString("startFen", null),
             )
         }.getOrNull()
     }

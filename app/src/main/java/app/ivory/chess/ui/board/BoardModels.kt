@@ -29,6 +29,10 @@ data class SquareBadge(val square: Int, val quality: MoveQuality)
 @Immutable
 data class PromotionRequest(val from: Int, val to: Int, val color: Int)
 
+/** A piece that refuses a move: it shakes its head once. [id] changes for every new event. */
+@Immutable
+data class PieceShake(val square: Int, val id: Long)
+
 /** A one-shot visual event (capture burst). [id] changes for every new event. */
 @Immutable
 data class CaptureFx(val id: Long, val square: Int, val capturedPiece: Int)
@@ -56,6 +60,8 @@ data class BoardState(
     /** White's share of the evaluation gauge in the frame (0..1), or null to hide the gauge. */
     val evalGauge: Float? = null,
     val badge: SquareBadge? = null,
+    /** The piece on this square shakes: an illegal move, or a piece with nowhere to go. */
+    val shake: PieceShake? = null,
 )
 
 /**

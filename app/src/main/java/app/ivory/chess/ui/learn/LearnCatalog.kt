@@ -1,5 +1,9 @@
 package app.ivory.chess.ui.learn
 
+import kotlinx.coroutines.delay
+import app.ivory.chess.ui.tour.LocalTour
+import app.ivory.chess.ui.tour.Tours
+import app.ivory.chess.ui.tour.tourTarget
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -117,6 +121,12 @@ fun LessonCatalog(
     val shown = track.filter { shownLevel == null || it.level == shownLevel }
     val next = track.firstOrNull { it.id !in completed }
     val nextShown = shown.firstOrNull { it.id !in completed }
+    val tour = LocalTour.current
+    LaunchedEffect(tour) {
+        if (tour == null) return@LaunchedEffect
+        delay(900)
+        tour.offer(Tours.LEARN)
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -139,7 +149,7 @@ fun LessonCatalog(
                 }
             }
             item(key = "tracks") {
-                Tracks(all, completed, tab, onTab, Modifier.padding(top = 22.dp).entrance(1))
+                Tracks(all, completed, tab, onTab, Modifier.padding(top = 22.dp).entrance(1).tourTarget("learn.tracks"))
             }
             item(key = "track-${tab.name}") {
                 Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 26.dp).animateItem()) {
@@ -152,7 +162,7 @@ fun LessonCatalog(
                 }
             }
             item(key = "next-${tab.name}") {
-                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).animateItem()) {
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).animateItem().tourTarget("learn.next")) {
                     if (next != null) {
                         UpNext(next, tab, theme) { onOpen(next.id) }
                     } else {
@@ -166,6 +176,7 @@ fun LessonCatalog(
                 }
             }
             var first = true
+            val firstShown = shown.firstOrNull()?.id
             shown.groupBy { it.section }.forEach { (section, lessons) ->
                 item(key = "s-${tab.name}-$section-${shownLevel?.name}") {
                     SectionTitle(section, lessons.count { it.id in completed }, lessons.size, first, Modifier.animateItem())
@@ -181,7 +192,7 @@ fun LessonCatalog(
                         PathRow(
                             lesson, stage, theme,
                             isFirst = i == 0, isLast = i == lessons.lastIndex,
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem().then(if (lesson.id == firstShown) Modifier.tourTarget("learn.path") else Modifier),
                         ) { onOpen(lesson.id) }
                     }
                 }

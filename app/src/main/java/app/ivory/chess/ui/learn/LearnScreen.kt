@@ -1,5 +1,8 @@
 package app.ivory.chess.ui.learn
 
+import app.ivory.chess.audio.playAll
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -118,15 +121,25 @@ fun LessonScreen(
     boardThemeId: String,
     showCoordinates: Boolean,
     onBack: () -> Unit,
+    /** Play the position on show against the computer (its FEN). */
+    onPlay: (String) -> Unit = {},
+    /** A game is in progress, which playing a position would end. */
+    gameInProgress: Boolean = false,
+    /** The step to open at (the puzzle of the day opens on its puzzle). */
+    startStep: Int = 0,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val view = LocalView.current
-    LaunchedEffect(vm) { vm.feedback.collect { feedback.play(it, view) } }
-    LaunchedEffect(lessonId) { if (vm.state.value.lesson?.id != lessonId) vm.open(lessonId) }
+    LaunchedEffect(vm) { feedback.playAll(vm.feedback, view) }
+    LaunchedEffect(lessonId, startStep) { vm.ensureOpen(lessonId, startStep) }
     val finishedBaseline = remember { vm.state.value.finishedCount }
     LaunchedEffect(state.finishedCount) { if (state.finishedCount > finishedBaseline) onBack() }
     IvoryBackground {
-        if (state.lesson?.id == lessonId) LessonPlayer(state, vm, BoardThemes.byId(boardThemeId), showCoordinates, onBack)
+        if (state.lesson?.id == lessonId) {
+            CompositionLocalProvider(LocalPlayFromHere provides PlayFromHere(onPlay, gameInProgress)) {
+                LessonPlayer(state, vm, BoardThemes.byId(boardThemeId), showCoordinates, onBack)
+            }
+        }
     }
 }
 
@@ -253,6 +266,30 @@ private fun kindLabel(step: LessonStep) = when (step) {
 
 @Composable
 private fun StepExtras(state: LessonUiState, vm: LearnViewModel, step: LessonStep) {
+    val play = LocalPlayFromHere.current
+    StepBody(state, vm, step)
+    // Learned it? Try it against the computer.
+    AnimatedVisibility(state.playable != null) {
+        Column(Modifier.padding(top = 10.dp)) {
+            SmallChip("Play it out vs the computer", IvoryIcons.Play) { state.playable?.let(play.start) }
+            if (play.replacesGame) {
+                Text(
+                    "This ends the game in progress. Practice games are not rated.",
+                    style = MaterialTheme.typography.labelSmall, color = Ivory.colors.textTertiary,
+                    modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+private class PlayFromHere(val start: (String) -> Unit, val replacesGame: Boolean)
+
+/** Lets a lesson hand a position to the game screen. */
+private val LocalPlayFromHere = staticCompositionLocalOf { PlayFromHere({}, false) }
+
+@Composable
+private fun StepBody(state: LessonUiState, vm: LearnViewModel, step: LessonStep) {
     val colors = Ivory.colors
     when (step) {
         is LessonStep.Demo -> {

@@ -41,12 +41,18 @@ sealed interface Route {
     data object Game : Route { override val key = "game" }
     data object Learn : Route { override val key = "learn" }
     data object Settings : Route { override val key = "settings" }
-    data class Lesson(val id: String) : Route { override val key = "lesson:$id" }
+    /** A lesson, opened at [step] (the puzzle of the day opens straight onto its puzzle). */
+    data class Lesson(val id: String, val step: Int = 0) : Route { override val key = if (step == 0) "lesson:$id" else "lesson:$id@$step" }
+    data object Profile : Route { override val key = "profile" }
+
+    /** A finished game from the archive, reopened for review. */
+    data class Archive(val id: Long) : Route { override val key = "archive:$id" }
 
     companion object {
         fun decode(key: String): Route = when {
-            key.startsWith("lesson:") -> Lesson(key.removePrefix("lesson:"))
-            else -> listOf(Home, BotSetup, FriendSetup, Game, Learn, Settings).firstOrNull { it.key == key } ?: Home
+            key.startsWith("lesson:") -> key.removePrefix("lesson:").split('@').let { Lesson(it[0], it.getOrNull(1)?.toIntOrNull() ?: 0) }
+            key.startsWith("archive:") -> key.removePrefix("archive:").toLongOrNull()?.let { Archive(it) } ?: Home
+            else -> listOf(Home, BotSetup, FriendSetup, Game, Learn, Settings, Profile).firstOrNull { it.key == key } ?: Home
         }
     }
 }
@@ -77,6 +83,13 @@ class Navigator(initial: List<Route>) {
     fun replace(route: Route) {
         isPop = false
         stack = stack.dropLast(1) + route
+    }
+
+    /** Back to the first page, e.g. to replay the home tour. */
+    fun popToRoot() {
+        if (stack.size <= 1) return
+        isPop = true
+        stack = listOf(stack.first())
     }
 
     fun pop(): Boolean {

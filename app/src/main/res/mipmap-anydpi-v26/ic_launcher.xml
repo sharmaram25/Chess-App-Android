@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The sculpted ivory pawn (rendered by the app's own piece renderer) on obsidian. -->
+<!-- The sculpted ivory knight on a corner of the board, lit warmly from behind (rendered by the
+     app's own piece renderer; see BrandAssetsTest). Themed icons use the knight's silhouette. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_background" />
     <foreground android:drawable="@mipmap/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
 </adaptive-icon>

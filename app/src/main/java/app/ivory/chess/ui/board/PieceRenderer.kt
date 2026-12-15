@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import app.ivory.chess.domain.engine.Piece
+import app.ivory.chess.ui.board.sculpt.PieceSet
 import kotlin.math.roundToInt
 
 /**
@@ -32,9 +33,12 @@ internal fun DrawScope.drawPiece(
     alpha: Float = 1f,
     extent: Size = size,
     fit: Boolean = false,
+    set: PieceSet = PieceAtlas.set,
+    /** How far below the piece its shadow falls, in pixels, while the piece is carried. */
+    groundOffset: Float = 0f,
 ) {
     if (fit) {
-        drawFitted(piece, alpha, extent)
+        drawFitted(piece, alpha, extent, set)
         return
     }
     val s = extent.minDimension
@@ -44,8 +48,8 @@ internal fun DrawScope.drawPiece(
     // Reading the revision makes this draw again when a newly sculpted piece arrives.
     PieceAtlas.revision.intValue
     val px = s.roundToInt()
-    val image = PieceAtlas.image(piece, px) ?: return
-    if (shadow) drawContactShadow(Piece.type(piece), lift, alpha, dx, dy, s)
+    val image = PieceAtlas.image(piece, px, set) ?: return
+    if (shadow) drawContactShadow(Piece.type(piece), lift, alpha, dx, dy + groundOffset, s)
     drawImage(
         image,
         srcOffset = IntOffset.Zero,
@@ -58,10 +62,10 @@ internal fun DrawScope.drawPiece(
 }
 
 /** The piece cropped to its outline, scaled to fill most of [extent] and centred in it. */
-private fun DrawScope.drawFitted(piece: Int, alpha: Float, extent: Size) {
+private fun DrawScope.drawFitted(piece: Int, alpha: Float, extent: Size, set: PieceSet) {
     PieceAtlas.revision.intValue
     val box = PieceAtlas.outline(piece)
-    val image = PieceAtlas.image(piece, (extent.minDimension * 1.6f).roundToInt()) ?: return
+    val image = PieceAtlas.image(piece, (extent.minDimension * 1.6f).roundToInt(), set) ?: return
     if (box == null) {
         drawImage(image, dstSize = IntSize(extent.width.roundToInt(), extent.height.roundToInt()), alpha = alpha, filterQuality = FilterQuality.High)
         return
@@ -135,6 +139,14 @@ fun PieceSilhouette(piece: Int, color: Color, modifier: Modifier = Modifier) {
 
 /** A standalone piece glyph, e.g. for pickers and cards; [fit] fills the space, for icons. */
 @Composable
-fun PieceGlyph(piece: Int, modifier: Modifier = Modifier, shadow: Boolean = false, alpha: Float = 1f, fit: Boolean = false) {
-    Canvas(modifier) { drawPiece(piece, shadow = shadow, alpha = alpha, fit = fit) }
+fun PieceGlyph(
+    piece: Int,
+    modifier: Modifier = Modifier,
+    shadow: Boolean = false,
+    alpha: Float = 1f,
+    fit: Boolean = false,
+    /** A set to draw in; null follows the player's choice. */
+    set: PieceSet? = null,
+) {
+    Canvas(modifier) { drawPiece(piece, shadow = shadow, alpha = alpha, fit = fit, set = set ?: PieceAtlas.set) }
 }

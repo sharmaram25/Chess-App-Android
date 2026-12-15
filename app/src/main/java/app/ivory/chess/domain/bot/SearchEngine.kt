@@ -22,6 +22,8 @@ data class SearchLimits(
     val exactRootScores: Boolean = false,
     /** Enable selective search (null move pruning, late move reductions, PVS). */
     val selective: Boolean = true,
+    /** How many moves of the expected line to report in [SearchResult.pv]. */
+    val pvLength: Int = 0,
 )
 
 data class ScoredMove(val move: Move, val score: Int)
@@ -34,6 +36,8 @@ data class SearchResult(
     val elapsedMs: Long,
     /** Root moves with their last scores, best first. Exact only with [SearchLimits.exactRootScores]. */
     val rootMoves: List<ScoredMove>,
+    /** The expected continuation, starting with [move], as far as the search can vouch for it. */
+    val pv: List<Move> = emptyList(),
 )
 
 /**
@@ -111,7 +115,24 @@ class SearchEngine(ttBits: Int = 19) {
         for (depth in 1..max(1, limits.maxDepth)) {
             clockActive = depth > limits.minDepth
             try {
-                bestScore = searchRoot(pos, depth, rootMoves, rootScores, limits.exactRootScores)
+                bestScore = if (depth >= 5 && !limits.exactRootScores && abs(bestScore) < MATE_THRESHOLD) {
+                    // Aspiration: search a narrow window around the last score, widening on failure.
+                    var delta = 28
+                    var lo = bestScore - delta
+                    var hi = bestScore + delta
+                    var score: Int
+                    while (true) {
+                        score = searchRoot(pos, depth, rootMoves, rootScores, false, lo, hi)
+                        if (score <= lo) lo = max(-INF, lo - delta * 2)
+                        else if (score >= hi) hi = min(INF, hi + delta * 2)
+                        else break
+                        delta *= 3
+                        if (delta > 700) { lo = -INF; hi = INF }
+                    }
+                    score
+                } else {
+                    searchRoot(pos, depth, rootMoves, rootScores, limits.exactRootScores, -INF, INF)
+                }
                 bestMove = rootMoves[0]
                 completedDepth = depth
                 finalScores = rootScores.copyOf()
@@ -136,13 +157,30 @@ class SearchEngine(ttBits: Int = 19) {
             nodes = nodes,
             elapsedMs = (System.nanoTime() - start) / 1_000_000,
             rootMoves = scored,
+            pv = principalVariation(root, Move(bestMove), limits.pvLength),
         )
     }
 
+    /** Follows the transposition table from [root] along [first]: the line the search expects. */
+    private fun principalVariation(root: Position, first: Move, max: Int): List<Move> {
+        if (max <= 0) return emptyList()
+        val pos = root.copy()
+        val line = ArrayList<Move>(max)
+        var next = first
+        while (line.size < max) {
+            if (pos.legalMoves().none { it.bits == next.bits }) break
+            line += next
+            pos.makeMove(next)
+            val slot = (pos.hash and ttMask).toInt()
+            if (ttKeys[slot] != pos.hash || ttMoves[slot] == 0) break
+            next = Move(ttMoves[slot])
+        }
+        return line
+    }
+
     /** Searches all root moves, reorders [moves] best-first and returns the best score. */
-    private fun searchRoot(pos: Position, depth: Int, moves: IntArray, scores: IntArray, exact: Boolean): Int {
-        var alpha = -INF
-        val beta = INF
+    private fun searchRoot(pos: Position, depth: Int, moves: IntArray, scores: IntArray, exact: Boolean, alphaIn: Int, beta: Int): Int {
+        var alpha = alphaIn
         var best = -INF
         val iterScores = IntArray(moves.size) { -INF }
         for (i in moves.indices) {
@@ -208,9 +246,19 @@ class SearchEngine(ttBits: Int = 19) {
             }
         }
 
+        // Static evaluation, for the pruning decisions of quiet, non-PV nodes.
+        val staticEval = if (selective && !pvNode && !inCheck) Evaluator.evaluate(pos) else 0
+
+        // Reverse futility: so far above beta that a shallow search will not bring it back down.
+        if (selective && !pvNode && !inCheck && depth <= 4 && abs(beta) < MATE_THRESHOLD &&
+            staticEval - 88 * depth >= beta
+        ) {
+            return staticEval
+        }
+
         // Null move pruning: if passing still fails high, the position is too good to need searching.
         if (selective && allowNull && !pvNode && !inCheck && depth >= 3 &&
-            pos.hasNonPawnMaterial(pos.sideToMove) && Evaluator.evaluate(pos) >= beta
+            pos.hasNonPawnMaterial(pos.sideToMove) && staticEval >= beta
         ) {
             val r = if (depth >= 6) 3 else 2
             pos.makeNullMove()
@@ -228,6 +276,9 @@ class SearchEngine(ttBits: Int = 19) {
         var bestScore = -INF
         var bestMove = 0
         var legal = 0
+        // Futility: quiet moves at the frontier cannot lift a hopeless static score to alpha.
+        val futile = selective && !pvNode && !inCheck && depth <= 2 && abs(alpha) < MATE_THRESHOLD &&
+            staticEval + FUTILITY_MARGIN[depth] <= alpha
 
         for (i in base until end) {
             pickNext(i, end)
@@ -242,17 +293,27 @@ class SearchEngine(ttBits: Int = 19) {
             val quiet = !move.isCapture && !move.isPromotion
             val givesCheck = pos.inCheck()
 
+            // Prune quiet moves that cannot matter: futile ones, and late ones at shallow depth.
+            if (legal > 1 && quiet && !givesCheck &&
+                (futile || (selective && !pvNode && !inCheck && depth <= 3 && legal > 4 + depth * depth * 2))
+            ) {
+                pos.unmakeMove()
+                continue
+            }
+
             var score: Int
             if (legal == 1) {
                 score = -negamax(pos, depth - 1, ply + 1, -beta, -alpha, true)
             } else {
-                // Late move reductions for quiet, non-checking moves ordered late.
+                // Late move reductions for quiet, non-checking moves ordered late: the later the
+                // move and the deeper the search, the larger the reduction.
                 var reduction = 0
                 if (selective && depth >= 3 && legal > 3 && quiet && !inCheck && !givesCheck &&
                     m != killers[ply * 2] && m != killers[ply * 2 + 1]
                 ) {
-                    reduction = if (legal > 8) 2 else 1
+                    reduction = LMR[min(depth, 63)][min(legal, 63)]
                     if (pvNode) reduction--
+                    reduction = reduction.coerceIn(0, depth - 2)
                 }
                 score = -negamax(pos, depth - 1 - reduction, ply + 1, -alpha - 1, -alpha, true)
                 if (score > alpha && reduction > 0) {
@@ -329,6 +390,9 @@ class SearchEngine(ttBits: Int = 19) {
                 // Delta pruning: even winning this piece outright can't lift us to alpha.
                 val victim = if (move.isEnPassant) Piece.PAWN else (pos.pieceAt(move.to) and 7)
                 if (standPat + Evaluator.MATERIAL[victim] + DELTA_MARGIN < alpha) continue
+                // A capture that loses the exchange is not worth resolving.
+                val attacker = pos.pieceAt(move.from) and 7
+                if (SEE_VALUE[attacker] > SEE_VALUE[victim] && see(pos, move) < 0) continue
             }
             pos.makeMove(move)
             if (pos.leavesKingInCheck()) {
@@ -362,8 +426,10 @@ class SearchEngine(ttBits: Int = 19) {
                 move.isCapture || move.isPromotion -> {
                     val victim = if (move.isEnPassant) Piece.PAWN else (pos.pieceAt(move.to) and 7)
                     val attacker = pos.pieceAt(move.from) and 7
-                    // MVV-LVA: most valuable victim first, then least valuable attacker.
-                    1_000_000 + Evaluator.MATERIAL[victim] * 10 - attacker +
+                    // MVV-LVA: most valuable victim first, then least valuable attacker. Captures
+                    // that lose the exchange go after the killer moves.
+                    val losing = move.isCapture && SEE_VALUE[attacker] > SEE_VALUE[victim] && see(pos, move) < 0
+                    (if (losing) 100_000 else 1_000_000) + Evaluator.MATERIAL[victim] * 10 - attacker +
                         if (move.promotion == Piece.QUEEN) 8_000 else 0
                 }
                 m == k1 -> 900_000
@@ -389,6 +455,75 @@ class SearchEngine(ttBits: Int = 19) {
         }
     }
 
+    // ------------------------------------------------------------------------------------------
+    // Static exchange evaluation
+    // ------------------------------------------------------------------------------------------
+
+    private val seeGain = IntArray(40)
+
+    /**
+     * The material result, for the side making [move], of the whole exchange on its target
+     * square when both sides recapture with their least valuable piece (and may stop at will).
+     * Sliding pieces behind others join in as the line opens (x-rays).
+     */
+    internal fun see(pos: Position, move: Move): Int {
+        val b = pos.board
+        val to = move.to
+        var occ = 0L
+        for (sq in 0 until 64) if (b[sq] != 0) occ = occ or (1L shl sq)
+        val mover = b[move.from] shr 3
+        if (move.isEnPassant) occ = occ and (1L shl (if (mover == Piece.WHITE) to - 8 else to + 8)).inv()
+        seeGain[0] = if (move.isEnPassant) SEE_VALUE[Piece.PAWN] else SEE_VALUE[b[to] and 7]
+        var from = move.from
+        var type = b[from] and 7
+        var side = mover
+        var d = 0
+        while (true) {
+            d++
+            seeGain[d] = SEE_VALUE[type] - seeGain[d - 1]
+            if (d >= seeGain.size - 1) break
+            occ = occ and (1L shl from).inv()
+            side = side xor 1
+            from = leastAttacker(b, occ, to, side)
+            if (from < 0) break
+            type = b[from] and 7
+        }
+        d--
+        while (d > 0) {
+            seeGain[d - 1] = -max(-seeGain[d - 1], seeGain[d])
+            d--
+        }
+        return seeGain[0]
+    }
+
+    /** The least valuable piece of [side] attacking [sq], among the pieces still in [occ]; -1 if none. */
+    private fun leastAttacker(b: IntArray, occ: Long, sq: Int, side: Int): Int {
+        val pawn = Piece.of(side, Piece.PAWN)
+        for (s in app.ivory.chess.domain.engine.Attacks.PAWN[side xor 1][sq]) if (b[s] == pawn && (occ and (1L shl s)) != 0L) return s
+        val knight = Piece.of(side, Piece.KNIGHT)
+        for (s in app.ivory.chess.domain.engine.Attacks.KNIGHT[sq]) if (b[s] == knight && (occ and (1L shl s)) != 0L) return s
+        var queen = -1
+        var rook = -1
+        for (dir in 0 until 8) {
+            for (s in app.ivory.chess.domain.engine.Attacks.RAYS[dir][sq]) {
+                if ((occ and (1L shl s)) == 0L) continue
+                val p = b[s]
+                if ((p shr 3) == side) {
+                    val t = p and 7
+                    if (dir >= 4 && t == Piece.BISHOP) return s
+                    if (dir < 4 && t == Piece.ROOK && rook < 0) rook = s
+                    if (t == Piece.QUEEN && queen < 0) queen = s
+                }
+                break
+            }
+        }
+        if (rook >= 0) return rook
+        if (queen >= 0) return queen
+        val king = Piece.of(side, Piece.KING)
+        for (s in app.ivory.chess.domain.engine.Attacks.KING[sq]) if (b[s] == king && (occ and (1L shl s)) != 0L) return s
+        return -1
+    }
+
     private fun checkAbort() {
         if (isCancelled()) throw SearchAborted
         val now = System.nanoTime()
@@ -412,6 +547,14 @@ class SearchEngine(ttBits: Int = 19) {
     }
 
     companion object {
+        private val SEE_VALUE = intArrayOf(0, 100, 320, 330, 500, 900, 20_000)
+        private val FUTILITY_MARGIN = intArrayOf(0, 150, 300)
+
+        /** Late-move reduction by depth and move number: grows with the logarithm of both. */
+        private val LMR = Array(64) { d ->
+            IntArray(64) { m -> if (d == 0 || m == 0) 0 else (0.7 + kotlin.math.ln(d.toDouble()) * kotlin.math.ln(m.toDouble()) / 2.3).toInt() }
+        }
+
         const val INF = 1_000_000
         const val MATE = 100_000
         const val MATE_THRESHOLD = MATE - 1_000

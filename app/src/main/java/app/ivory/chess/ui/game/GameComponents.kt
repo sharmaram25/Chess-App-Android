@@ -482,6 +482,9 @@ fun SummaryCard(
     modifier: Modifier = Modifier,
     review: ReviewUi? = null,
     onReview: (Int) -> Unit = {},
+    insight: InsightUi? = null,
+    onLesson: (String) -> Unit = {},
+    archived: Boolean = false,
 ) {
     val colors = Ivory.colors
     val accent = when (summary.outcome) {
@@ -531,11 +534,16 @@ fun SummaryCard(
             }
         }
         Spacer(Modifier.height(14.dp))
+        InsightSection(insight, analysing = review != null && !review.ready, onLesson = onLesson, onMoment = onReview)
+        if (insight != null || (review != null && !review.ready)) Spacer(Modifier.height(14.dp))
         if (review != null) {
             ReviewSummary(review, onOpen = onReview)
             Spacer(Modifier.height(10.dp))
             Text(
-                "${summary.moves} moves  ·  ${summary.captures} captures  ·  ${summary.checks} checks  ·  ${formatDuration(summary.durationSeconds)}",
+                listOfNotNull(
+                    "${summary.moves} moves", "${summary.captures} captures", "${summary.checks} checks",
+                    formatDuration(summary.durationSeconds).takeIf { summary.durationSeconds > 0 },
+                ).joinToString("  ·  "),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = colors.textTertiary,
                 textAlign = TextAlign.Center,
@@ -558,7 +566,11 @@ fun SummaryCard(
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("New game", Modifier.weight(1f), onClick = onNewGame)
-            PrimaryButton("Rematch", Modifier.weight(1f), icon = IvoryIcons.Rematch, onClick = onRematch)
+            if (archived) {
+                PrimaryButton("Close", Modifier.weight(1f), onClick = onClose)
+            } else {
+                PrimaryButton("Rematch", Modifier.weight(1f), icon = IvoryIcons.Rematch, onClick = onRematch)
+            }
         }
     }
 }

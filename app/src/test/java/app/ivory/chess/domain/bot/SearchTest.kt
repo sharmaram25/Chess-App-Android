@@ -193,4 +193,23 @@ class SearchTest {
         }.sortedBy { "KQkq".indexOf(it) }.joinToString("")
         return "${board} $side $castling - ${parts[4]} ${parts[5]}"
     }
+
+    private fun see(fen: String, san: String): Int {
+        val position = Position.fromFen(fen)
+        return SearchEngine(10).see(position, San.parse(position, san)!!)
+    }
+
+    @Test
+    fun staticExchangeCountsTheWholeExchange() {
+        // A free pawn.
+        assertEquals(100, see("4k3/8/8/3p4/8/8/8/3QK3 w - - 0 1", "Qxd5"))
+        // The pawn is defended: the queen is lost for it.
+        assertEquals(-800, see("4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1", "Qxd5"))
+        // Knight takes a defended pawn: a pawn for a knight.
+        assertEquals(-220, see("4k3/8/4p3/3p4/8/4N3/8/4K3 w - - 0 1", "Nxd5"))
+        // Rook takes a rook defended once, with a second white rook behind (an x-ray): wins a rook.
+        assertEquals(500, see("3rk3/8/8/3r4/8/8/3R4/3RK3 w - - 0 1", "Rxd5"))
+        // Pawn takes a defended knight: still wins two pawns' worth.
+        assertEquals(220, see("4k3/8/2p5/3n4/4P3/8/8/4K3 w - - 0 1", "exd5"))
+    }
 }

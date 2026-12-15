@@ -9,6 +9,10 @@ import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.annotation.RequiresApi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 /** Semantic feedback events emitted by view models; mapped here to sound and haptics. */
 enum class Feedback(val sfx: Sfx?) {
@@ -29,9 +33,27 @@ enum class Feedback(val sfx: Sfx?) {
 
 /**
  * One feedback event. [haptic] is false for things the player watches rather than does: the
- * opponent's moves and scripted replies are heard, not felt.
+ * opponent's moves and scripted replies are heard, not felt. [delayMs] holds a move's sound
+ * until the piece touches down on its square.
  */
-data class Cue(val feedback: Feedback, val haptic: Boolean = true)
+data class Cue(val feedback: Feedback, val haptic: Boolean = true, val delayMs: Int = 0)
+
+/**
+ * Plays every cue from [cues], each at its own moment: a delayed cue never holds up the ones
+ * behind it.
+ */
+suspend fun FeedbackPlayer.playAll(cues: Flow<Cue>, view: View) = coroutineScope {
+    cues.collect { cue ->
+        if (cue.delayMs <= 0) {
+            play(cue, view)
+        } else {
+            launch {
+                delay(cue.delayMs.toLong())
+                play(cue, view)
+            }
+        }
+    }
+}
 
 /**
  * Plays [Cue]s as sound and touch.

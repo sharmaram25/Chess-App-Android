@@ -194,5 +194,12 @@ internal object CheckmateContent {
                 "e4 e5 Bc4 Nc6 Qh5 Nf6 {Attacks the queen but ignores the threat.} Qxf7# {Defend f7 with ...Qe7 or ...g6.}",
             ),
         )
+        mate(
+            this, "mate-kiss", BEGINNER, "The kiss of death",
+            "The queen lands right in front of the enemy king, guarded by her own king. It cannot be taken, and every flight square is covered.",
+            "6k1/Q7/5K2/8/8/8/8/8 w - - 0 1", "Qg7#",
+            "Bring the queen next to the king, where your own king protects her.",
+            "Queen and king side by side: the most common mate of all.",
+        )
     }
 }

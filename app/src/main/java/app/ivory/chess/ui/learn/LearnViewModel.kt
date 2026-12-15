@@ -15,12 +15,16 @@ import app.ivory.chess.domain.engine.Piece
 import app.ivory.chess.domain.engine.Square
 import app.ivory.chess.domain.learn.Lesson
 import app.ivory.chess.domain.learn.LessonLibrary
+import app.ivory.chess.domain.learn.DailyPuzzle
+import app.ivory.chess.domain.learn.LessonCategory
 import app.ivory.chess.domain.learn.LessonStep
 import app.ivory.chess.ui.board.BoardArrow
 import app.ivory.chess.ui.board.BoardPiece
 import app.ivory.chess.ui.board.BoardState
 import app.ivory.chess.ui.board.CaptureFx
 import app.ivory.chess.ui.board.PieceTracker
+import app.ivory.chess.ui.board.PieceMotion
+import app.ivory.chess.ui.board.PieceShake
 import app.ivory.chess.ui.board.PromotionRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,6 +54,8 @@ data class LessonUiState(
     val completed: Set<String> = emptySet(),
     /** Increments each time a lesson is finished, so the lesson page can close itself. */
     val finishedCount: Int = 0,
+    /** A position on show that can be played out against the computer, or null. */
+    val playable: String? = null,
 ) {
     val step: LessonStep? get() = lesson?.steps?.getOrNull(stepIndex)
     val stepCount: Int get() = lesson?.steps?.size ?: 0
@@ -58,11 +64,20 @@ data class LessonUiState(
 
 class LearnViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsStore = (application as IvoryApplication).settings
+    private val profileStore = (application as IvoryApplication).profile
     private val tracker = PieceTracker()
 
     private var lesson: Lesson? = null
     private var stepIndex = 0
     private var game = ChessGame()
+    private var shake: PieceShake? = null
+
+    /** A move is being made by dropping a piece (so it lands at once). */
+    private var dropping = false
+    private var lastLanding = 0
+
+    /** What was asked for when the lesson was opened ("id@step"). */
+    private var opened: String? = null
     private var pieces: List<BoardPiece> = emptyList()
     private var selected: Int? = null
     private var promotion: PromotionRequest? = null
@@ -91,11 +106,17 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
 
     val catalog = LessonLibrary.byCategory()
 
-    fun open(id: String) {
+    fun open(id: String, step: Int = 0) {
         val l = LessonLibrary.find(id) ?: return
         lesson = l
+        opened = "$id@$step"
         pieces = emptyList()
-        loadStep(0)
+        loadStep(step.coerceIn(0, l.steps.lastIndex))
+    }
+
+    /** Opens [id] at [step] unless that is already what is open (so a rotation keeps your place). */
+    fun ensureOpen(id: String, step: Int) {
+        if (lesson?.id != id || opened != "$id@$step") open(id, step)
     }
 
     fun close() {
@@ -126,6 +147,7 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
         game = ChessGame(step.fen)
         pieces = if (pieces.isEmpty()) tracker.fresh(game.board()) else tracker.update(pieces, game.board())
         selected = null
+        shake = null
         promotion = null
         captureFx = null
         lastMove = null
@@ -182,7 +204,16 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
             publish()
             return
         }
-        if (game.legalMovesFrom(from).any { it.to == to }) attempt(from, to) else {
+        if (game.legalMovesFrom(from).any { it.to == to }) {
+            // The piece is already on its square: its sound comes at once.
+            dropping = true
+            try {
+                attempt(from, to)
+            } finally {
+                dropping = false
+            }
+        } else {
+            shake = PieceShake(from, ++fxCounter)
             emit(Feedback.ILLEGAL)
             publish()
         }
@@ -318,9 +349,20 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
         message = step.success
         stepDone = true
         selected = null
-        emit(Feedback.SUCCESS)
+        // The chime follows the last piece down.
+        emit(Feedback.SUCCESS, delayMs = lastLanding + 180)
         markProgress()
+        noteDailyPuzzle()
         publish()
+    }
+
+    /** Solving the puzzle of the day marks the day (and keeps the streak going). */
+    private fun noteDailyPuzzle() {
+        val l = lesson ?: return
+        val today = profileStore.today()
+        if (!DailyPuzzle.isToday(l.id, stepIndex, today)) return
+        settingsStore.update { it.copy(dailySolvedDay = today) }
+        profileStore.update { app.ivory.chess.domain.profile.ProfileUpdate.touch(it, today) }
     }
 
     fun toggleHint() {
@@ -425,6 +467,9 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
     // --------------------------------------------------------------------------------- helpers
 
     private fun apply(move: Move, haptic: Boolean = true): MoveRecord {
+        val landing = if (dropping) 0 else PieceMotion.landingMs(move.from, move.to, settingsStore.settings.value.piecePace.pace)
+        lastLanding = landing
+        shake = null
         val record = game.play(move)
         pieces = tracker.update(pieces, game.board(), PieceTracker.forwardHints(move))
         lastMove = move.from to move.to
@@ -442,6 +487,7 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
                 else -> Feedback.MOVE
             },
             haptic,
+            landing,
         )
         return record
     }
@@ -461,12 +507,15 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
     private fun markProgress() {
         val l = lesson ?: return
         if (stepIndex == l.steps.lastIndex) {
+            val already = l.id in settingsStore.settings.value.completedLessons
             settingsStore.update { it.copy(completedLessons = it.completedLessons + l.id) }
+            // Learning counts on the profile too: the streak, and lesson achievements.
+            if (!already) profileStore.lessonFinished(settingsStore.settings.value.completedLessons)
         }
     }
 
-    private fun emit(f: Feedback, haptic: Boolean = true) {
-        _feedback.tryEmit(Cue(f, haptic))
+    private fun emit(f: Feedback, haptic: Boolean = true, delayMs: Int = 0) {
+        _feedback.tryEmit(Cue(f, haptic, delayMs))
     }
 
     private fun publish() {
@@ -496,6 +545,7 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
                 movableColor = if (busy) null else movableColor(),
                 promotion = promotion,
                 captureFx = captureFx,
+                shake = shake,
                 toppledKing = if (game.result?.reason == EndReason.CHECKMATE) game.kingSquare(game.sideToMove) else null,
                 arrows = explain?.arrows?.map { BoardArrow(Square.parse(it.substring(0, 2)), Square.parse(it.substring(2, 4))) }.orEmpty(),
                 highlights = (explain?.highlights?.map { Square.parse(it) }.orEmpty() + listOfNotNull(hintSquare)).toSet(),
@@ -512,6 +562,24 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
             stepDone = stepDone,
             completed = settingsStore.settings.value.completedLessons,
             finishedCount = finishedCount,
+            playable = playable(step),
         )
+    }
+
+    /**
+     * The position to play from, if it makes a game: a study, a solved puzzle from its start, or
+     * the end of a demonstration line. Rule lessons and finished games are not offered.
+     */
+    private fun playable(step: LessonStep?): String? {
+        val l = lesson ?: return null
+        if (l.category == LessonCategory.BASICS) return null
+        val fen = when (step) {
+            is LessonStep.Explain -> step.fen
+            is LessonStep.Puzzle -> step.fen.takeIf { puzzleStatus == PuzzleStatus.SOLVED }
+            is LessonStep.Demo -> game.toFen().takeIf { demoPly == step.moves.size && game.result == null }
+            else -> null
+        } ?: return null
+        val g = runCatching { ChessGame(fen) }.getOrNull() ?: return null
+        return fen.takeIf { g.result == null && g.legalMoves().isNotEmpty() }
     }
 }

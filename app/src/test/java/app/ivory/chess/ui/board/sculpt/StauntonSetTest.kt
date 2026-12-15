@@ -80,6 +80,26 @@ class StauntonSetTest {
         c.writePng(File("build/pieces-preview/hero.png"))
     }
 
+    /** Every piece set, light and dark, on light and dark squares of two boards. */
+    @Test
+    fun everySet() {
+        val cell = 200
+        val sets = PieceSet.entries
+        val c = Canvas(cell * 6, cell * 2 * sets.size)
+        val boards = listOf(intArrayOf(0xE9E3D5, 0x7F8A9A), intArrayOf(0xF1DEBC, 0xAE7F58))
+        sets.forEachIndexed { si, set ->
+            types.forEachIndexed { i, t ->
+                val (light, dark) = StauntonSet.render(t, cell, set = set)
+                for ((row, px) in listOf(light, dark).withIndex()) {
+                    val y = (si * 2 + row) * cell
+                    c.fill(i * cell, y, cell, cell, boards[si % 2][(i + row) % 2])
+                    c.draw(px, cell, i * cell, y, cell)
+                }
+            }
+        }
+        c.writePng(File("build/pieces-preview/sets.png"))
+    }
+
     // ------------------------------------------------------------------------------------------
     // Contact sheet
     // ------------------------------------------------------------------------------------------

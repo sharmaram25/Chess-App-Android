@@ -7,7 +7,7 @@ plugins {
     alias(libs.plugins.paparazzi)
 }
 
-val appVersionName = "1.2.0"
+val appVersionName = "1.3.0"
 
 // Release signing comes from keystore.properties in the project root (never committed):
 //   storeFile=C:/path/to/release.jks
@@ -28,7 +28,7 @@ android {
         applicationId = "app.ivory.chess"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
+        versionCode = 4
         versionName = appVersionName
     }
 

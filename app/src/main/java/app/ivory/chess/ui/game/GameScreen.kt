@@ -1,5 +1,6 @@
 package app.ivory.chess.ui.game
 
+import app.ivory.chess.audio.playAll
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -70,6 +71,9 @@ import app.ivory.chess.ui.components.PageHeader
 import app.ivory.chess.ui.components.pressable
 import app.ivory.chess.ui.theme.BoardThemes
 import app.ivory.chess.ui.theme.Ivory
+import app.ivory.chess.ui.tour.LocalTour
+import app.ivory.chess.ui.tour.Tours
+import app.ivory.chess.ui.tour.tourTarget
 import kotlinx.coroutines.delay
 import kotlin.math.min
 
@@ -81,13 +85,14 @@ fun GameScreen(
     onBack: () -> Unit,
     onNewGame: (GameMode) -> Unit,
     onSettings: () -> Unit,
+    onOpenLesson: (String) -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val view = LocalView.current
-    LaunchedEffect(vm) { vm.feedback.collect { feedback.play(it, view) } }
+    LaunchedEffect(vm) { feedback.playAll(vm.feedback, view) }
     LaunchedEffect(vm) { vm.ensureReview() }
     val intro = remember { vm.consumeIntro() }
-    GameContent(state, vm, intro, onBack, onNewGame, onSettings)
+    GameContent(state, vm, intro, onBack, onNewGame, onSettings, onOpenLesson)
 }
 
 /** The game page, driven purely by [state] and [actions]. */
@@ -99,6 +104,7 @@ fun GameContent(
     onBack: () -> Unit,
     onNewGame: (GameMode) -> Unit,
     onSettings: () -> Unit,
+    onOpenLesson: (String) -> Unit = {},
 ) {
     val colors = Ivory.colors
     val theme = BoardThemes.byId(state.settings.boardThemeId)
@@ -131,7 +137,7 @@ fun GameContent(
             onHover = actions::onDragHover,
             onPromotionPick = actions::onPromotionPick,
             onPromotionDismiss = actions::onPromotionDismiss,
-            modifier = m,
+            modifier = m.tourTarget("game.board"),
         )
     }
     val header: @Composable () -> Unit = {
@@ -148,13 +154,24 @@ fun GameContent(
     val strip: @Composable () -> Unit = {
         MoveStrip(
             state.moves, state.viewPly, state.livePly, actions::reviewPly,
+            modifier = Modifier.tourTarget("game.strip"),
             onLive = actions::exitReview,
             qualities = state.review?.qualities.orEmpty(),
             finished = finished,
         )
     }
     val panel: @Composable () -> Unit = { ReviewPanel(state, onScrub = actions::reviewPly) }
-    val bar: @Composable () -> Unit = { ActionBar(state, actions, onMore = { showMore = true }) }
+    val bar: @Composable () -> Unit = { Box(Modifier.tourTarget("game.bar")) { ActionBar(state, actions, onMore = { showMore = true }) } }
+
+    // First game, first review: a few words on what is on the page. Each plays once.
+    val tour = LocalTour.current
+    val reviewReady = reviewMode && state.review?.ready == true && !state.showSummary
+    LaunchedEffect(tour, state.phase == Phase.PLAYING, reviewReady) {
+        if (tour == null) return@LaunchedEffect
+        delay(1_200)
+        if (state.phase == Phase.PLAYING && !state.archived) tour.offer(Tours.GAME)
+        if (reviewReady) tour.offer(Tours.REVIEW)
+    }
 
     IvoryBackground {
         BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -168,7 +185,7 @@ fun GameContent(
                     Column(Modifier.weight(1f).fillMaxSize()) {
                         header()
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                            PlayerCard(state.top)
+                            PlayerCard(state.top, Modifier.tourTarget("game.top"))
                             Spacer(Modifier.height(8.dp))
                             PlayerCard(state.bottom)
                             Spacer(Modifier.height(12.dp))
@@ -203,7 +220,7 @@ fun GameContent(
                         // Text below the board may be wider than a narrow board, within reason.
                         val panelWidth = maxOf(boardSize, minOf(widthLimit, 460.dp))
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            PlayerCard(state.top, Modifier.width(boardSize), compact = compact)
+                            PlayerCard(state.top, Modifier.width(boardSize).tourTarget("game.top"), compact = compact)
                             Spacer(Modifier.height(8.dp))
                             board(Modifier.size(boardSize))
                             Spacer(Modifier.height(8.dp))
@@ -261,6 +278,9 @@ fun GameContent(
                     onClose = actions::dismissSummary,
                     review = state.review,
                     onReview = actions::openReview,
+                    insight = state.insight,
+                    onLesson = onOpenLesson,
+                    archived = state.archived,
                     modifier = Modifier
                         .widthIn(max = 520.dp)
                         .statusBarsPadding()
@@ -359,7 +379,7 @@ private fun MoreSheetContent(
                 if (state.summary != null && !state.showSummary) {
                     SheetAction("Show result", IvoryIcons.Sparkle, colors.textPrimary, onShowSummary)
                 }
-                if (state.phase == Phase.FINISHED && state.canUndo) {
+                if (state.phase == Phase.FINISHED && state.canUndo && !state.archived) {
                     SheetAction("Take back last move", IvoryIcons.Undo, colors.textPrimary, onTakeBack)
                 }
                 SheetAction("Copy PGN", IvoryIcons.Copy, colors.textPrimary, onCopyPgn)

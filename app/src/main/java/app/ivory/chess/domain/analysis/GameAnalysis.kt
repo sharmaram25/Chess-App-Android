@@ -112,8 +112,11 @@ enum class MoveQuality(val label: String) {
     }
 }
 
-/** The engine's verdict on one position. [bestMove] is null when the game is already over there. */
-class PositionVerdict(val eval: Eval, val bestMove: Move?, val legalMoves: Int, val depth: Int)
+/**
+ * The engine's verdict on one position. [bestMove] is null when the game is already over there;
+ * [line] is the continuation the engine expects, starting with [bestMove].
+ */
+class PositionVerdict(val eval: Eval, val bestMove: Move?, val legalMoves: Int, val depth: Int, val line: List<Move> = emptyList())
 
 /** One move of the game, judged. */
 data class MoveReview(
@@ -131,6 +134,9 @@ data class MoveReview(
     /** The engine's preferred move, when it differs from the one played. */
     val bestMove: Move?,
     val bestSan: String?,
+    /** The engine's line from the position before this move (whatever was played), in moves and SAN. */
+    val line: List<Move> = emptyList(),
+    val lineSan: List<String> = emptyList(),
 )
 
 /** A whole game, judged move by move. */
@@ -191,11 +197,26 @@ class GameAnalysis(
                     accuracy = moveAccuracy(if (judged) 0.0 else drop),
                     bestMove = alternative,
                     bestSan = alternative?.let { San.of(position, it) },
+                    line = before.line,
+                    lineSan = sanLine(position, before.line),
                 )
                 position.makeMove(move)
                 uci += move.uci()
             }
             return GameAnalysis(verdicts.map { it.eval }, reviews)
+        }
+
+        /** SAN for a line of moves from [from], stopping at the first one that is not legal. */
+        fun sanLine(from: Position, line: List<Move>): List<String> {
+            val pos = from.copy()
+            val out = ArrayList<String>(line.size)
+            for (m in line) {
+                val legal = pos.legalMoves()
+                if (m !in legal) break
+                out += San.of(pos, m, legal)
+                pos.makeMove(m)
+            }
+            return out
         }
 
         private fun moverWin(eval: Eval, mover: Int): Double =
@@ -238,7 +259,7 @@ class GameAnalyzer(
         }
         val verdicts = arrayOfNulls<PositionVerdict>(positions.size)
         val next = AtomicInteger(0)
-        val limits = SearchLimits(maxDepth = maxDepth, quiescence = true, timeLimitMs = timePerPositionMs, minDepth = minDepth)
+        val limits = SearchLimits(maxDepth = maxDepth, quiescence = true, timeLimitMs = timePerPositionMs, minDepth = minDepth, pvLength = 8)
         List(workers.coerceIn(1, positions.size)) {
             async(Dispatchers.Default) {
                 val engine = SearchEngine(ttBits)
@@ -269,7 +290,7 @@ class GameAnalyzer(
                 return PositionVerdict(Eval.EVEN, null, legal.size, 0)
             }
             val result = engine.search(position, limits, random, isCancelled)
-            return PositionVerdict(Eval.fromEngine(result.score, position.sideToMove), result.move, legal.size, result.depth)
+            return PositionVerdict(Eval.fromEngine(result.score, position.sideToMove), result.move, legal.size, result.depth, result.pv)
         }
     }
 }

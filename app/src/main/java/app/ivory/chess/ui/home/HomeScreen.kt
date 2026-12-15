@@ -1,5 +1,9 @@
 package app.ivory.chess.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,7 +22,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -34,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,7 +63,12 @@ import androidx.compose.ui.unit.sp
 import app.ivory.chess.data.Settings
 import app.ivory.chess.domain.engine.ChessGame
 import app.ivory.chess.domain.engine.Piece
-import app.ivory.chess.domain.learn.movetext
+import app.ivory.chess.domain.engine.Position
+import app.ivory.chess.domain.learn.DailyPuzzle
+import app.ivory.chess.domain.learn.LessonCategory
+import app.ivory.chess.domain.learn.PuzzleRef
+import app.ivory.chess.domain.learn.LessonLibrary
+import app.ivory.chess.domain.learn.LessonStep
 import app.ivory.chess.ui.board.BoardPiece
 import app.ivory.chess.ui.board.BoardState
 import app.ivory.chess.ui.board.ChessBoard
@@ -72,7 +84,12 @@ import app.ivory.chess.ui.components.entrance
 import app.ivory.chess.ui.components.pressable
 import app.ivory.chess.ui.game.GameUiState
 import app.ivory.chess.ui.game.Phase
+import app.ivory.chess.ui.profile.ProfileUi
+import app.ivory.chess.ui.profile.Sparkline
 import app.ivory.chess.ui.theme.BoardThemes
+import app.ivory.chess.ui.tour.LocalTour
+import app.ivory.chess.ui.tour.Tours
+import app.ivory.chess.ui.tour.tourTarget
 import app.ivory.chess.ui.theme.Ivory
 import app.ivory.chess.ui.theme.LocalMotionEnabled
 import kotlinx.coroutines.delay
@@ -88,12 +105,24 @@ fun HomeScreen(
     onPlayBot: () -> Unit,
     onPassAndPlay: () -> Unit,
     onLearn: () -> Unit,
-    onClassic: () -> Unit,
+    /** Opens the classic game on show (its lesson id). */
+    onClassic: (String) -> Unit,
     onSettings: () -> Unit,
     /** Title of the next unfinished lesson, shown on the Learn card. */
     nextLesson: String? = null,
+    profile: ProfileUi? = null,
+    onProfile: () -> Unit = {},
+    /** Opens the puzzle of the day: its lesson and step. */
+    onPuzzle: (String, Int) -> Unit = { _, _ -> },
 ) {
     val colors = Ivory.colors
+    val tour = LocalTour.current
+    // The welcome tour plays once, after the cards have settled.
+    LaunchedEffect(tour) {
+        if (tour == null) return@LaunchedEffect
+        delay(900)
+        tour.offer(Tours.HOME)
+    }
     IvoryBackground {
         Column(
             Modifier
@@ -106,7 +135,7 @@ fun HomeScreen(
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                     app.ivory.chess.ui.brand.IvoryWordmark()
                     Spacer(Modifier.weight(1f))
-                    IconAction(IvoryIcons.Gear, "Settings", onClick = onSettings)
+                    IconAction(IvoryIcons.Gear, "Settings", onClick = onSettings, modifier = Modifier.tourTarget("home.settings"))
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(greeting(), style = MaterialTheme.typography.displaySmall, color = colors.textPrimary, modifier = Modifier.entrance(0))
@@ -118,23 +147,111 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(20.dp))
                 var index = 1
+                if (profile != null) {
+                    ProfileCard(profile, Modifier.entrance(index++).tourTarget("home.profile"), onProfile)
+                    Spacer(Modifier.height(12.dp))
+                }
                 if (game.inProgress) {
-                    ContinueCard(game, settings, Modifier.entrance(index++), onContinue)
+                    ContinueCard(game, settings, Modifier.entrance(index++).tourTarget("home.continue"), onContinue)
                     Spacer(Modifier.height(12.dp))
                 } else if (game.phase == Phase.FINISHED && game.summary != null && game.livePly > 0) {
-                    LastGameCard(game, settings, Modifier.entrance(index++), onContinue)
+                    LastGameCard(game, settings, Modifier.entrance(index++).tourTarget("home.continue"), onContinue)
                     Spacer(Modifier.height(12.dp))
                 }
-                PlayCard(settings, Modifier.entrance(index++), onPlayBot)
+                PlayCard(settings, Modifier.entrance(index++).tourTarget("home.play"), onPlayBot)
                 Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FriendCard(Modifier.weight(1f).entrance(index++), onPassAndPlay)
-                    LearnCard(lessonsDone, lessonsTotal, nextLesson, Modifier.weight(1f).entrance(index++), onLearn)
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FriendCard(Modifier.weight(1f).entrance(index++).tourTarget("home.friend"), onPassAndPlay)
+                    LearnCard(lessonsDone, lessonsTotal, nextLesson, Modifier.weight(1f).entrance(index++).tourTarget("home.learn"), onLearn)
                 }
                 Spacer(Modifier.height(12.dp))
-                ClassicCard(settings, Modifier.entrance(index), onClassic)
+                val today = remember { java.time.LocalDate.now().toEpochDay() }
+                DailyPuzzle.forDay(today)?.let { puzzle ->
+                    PuzzleCard(puzzle, solved = settings.dailySolvedDay == today, settings, Modifier.entrance(index++).tourTarget("home.puzzle")) {
+                        onPuzzle(puzzle.lessonId, puzzle.step)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                ClassicCard(settings, Modifier.entrance(index).tourTarget("home.classic"), onClassic)
                 Spacer(Modifier.height(28.dp))
             }
+        }
+    }
+}
+
+/** Today's puzzle, from the lessons: the position as the solver will see it. */
+@Composable
+private fun PuzzleCard(puzzle: PuzzleRef, solved: Boolean, settings: Settings, modifier: Modifier, onClick: () -> Unit) {
+    val colors = Ivory.colors
+    IvoryCard(modifier.fillMaxWidth(), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val board = remember(puzzle.fen) { runCatching { Position.fromFen(puzzle.fen).boardCopy() }.getOrElse { IntArray(64) } }
+            MiniBoard(
+                board, BoardThemes.byId(settings.boardThemeId),
+                Modifier.size(84.dp).shadow(6.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)),
+                whiteAtBottom = puzzle.whiteToMove,
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Puzzle of the day", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp), color = colors.accent)
+                Spacer(Modifier.height(2.dp))
+                Text(puzzle.lessonTitle, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${puzzle.category.title} · ${puzzle.level.label}", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(6.dp))
+                if (solved) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(IvoryIcons.Check, null, tint = colors.success, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Solved today. A new one tomorrow", style = MaterialTheme.typography.labelMedium, color = colors.success)
+                    }
+                } else {
+                    Text(if (puzzle.whiteToMove) "White to move" else "Black to move", style = MaterialTheme.typography.labelMedium, color = colors.textTertiary)
+                }
+            }
+            ArrowBubble(filled = !solved)
+        }
+    }
+}
+
+/** Rating, title, streak and the recent trend: the way into the profile. */
+@Composable
+private fun ProfileCard(profile: ProfileUi, modifier: Modifier, onClick: () -> Unit) {
+    val colors = Ivory.colors
+    IvoryCard(modifier.fillMaxWidth(), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "IVORY RATING",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp), color = colors.accent,
+                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        "${profile.rating}${if (profile.provisional) "?" else ""}",
+                        style = MaterialTheme.typography.headlineMedium, color = colors.textPrimary,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        profile.title,
+                        style = MaterialTheme.typography.titleSmall, color = colors.textSecondary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 5.dp),
+                    )
+                }
+                Text(
+                    buildString {
+                        append(if (profile.ratedGames == 0) "Play the computer to set it" else "${profile.ratedGames} rated games")
+                        if (profile.streak > 1) append("  ·  ${profile.streak}-day streak")
+                        else if (profile.earnedCount > 0) append("  ·  ${profile.earnedCount} achievements")
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = colors.textTertiary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (profile.history.size >= 2) {
+                Sparkline(profile.history.takeLast(20), Modifier.width(84.dp).height(40.dp))
+                Spacer(Modifier.width(12.dp))
+            }
+            ArrowBubble(filled = false)
         }
     }
 }
@@ -209,7 +326,7 @@ private fun PlayCard(settings: Settings, modifier: Modifier, onClick: () -> Unit
     Box(
         modifier
             .fillMaxWidth()
-            .height(176.dp)
+            .heightIn(min = 176.dp)
             .shadow(22.dp, RoundedCornerShape(26.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
             .clip(RoundedCornerShape(26.dp))
             .background(
@@ -223,7 +340,7 @@ private fun PlayCard(settings: Settings, modifier: Modifier, onClick: () -> Unit
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
-                .fillMaxHeight()
+                .height(176.dp)
                 .width(160.dp)
                 .drawBehind {
                     drawCircle(
@@ -242,7 +359,7 @@ private fun PlayCard(settings: Settings, modifier: Modifier, onClick: () -> Unit
                 shadow = true,
             )
         }
-        Column(Modifier.align(Alignment.CenterStart).padding(start = 22.dp, end = 160.dp)) {
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 22.dp, end = 150.dp, top = 18.dp, bottom = 18.dp)) {
             Text("Play the computer", style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
             Spacer(Modifier.height(6.dp))
             Text(settings.difficulty.label, style = MaterialTheme.typography.titleSmall, color = colors.accent)
@@ -270,8 +387,8 @@ private fun PlayCard(settings: Settings, modifier: Modifier, onClick: () -> Unit
 @Composable
 private fun FriendCard(modifier: Modifier, onClick: () -> Unit) {
     val colors = Ivory.colors
-    IvoryCard(modifier.height(176.dp), onClick = onClick) {
-        Row(Modifier.fillMaxWidth().weight(1f)) {
+    IvoryCard(modifier.heightIn(min = 176.dp).fillMaxHeight(), onClick = onClick) {
+        Row(Modifier.fillMaxWidth().weight(1f).heightIn(min = 72.dp)) {
             PieceGlyph(Piece.of(Piece.WHITE, Piece.KING), Modifier.weight(1f).fillMaxHeight(), shadow = true)
             PieceGlyph(Piece.of(Piece.BLACK, Piece.KING), Modifier.weight(1f).fillMaxHeight(), shadow = true)
         }
@@ -284,8 +401,8 @@ private fun FriendCard(modifier: Modifier, onClick: () -> Unit) {
 @Composable
 private fun LearnCard(done: Int, total: Int, next: String?, modifier: Modifier, onClick: () -> Unit) {
     val colors = Ivory.colors
-    IvoryCard(modifier.height(176.dp), onClick = onClick) {
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+    IvoryCard(modifier.heightIn(min = 176.dp).fillMaxHeight(), onClick = onClick) {
+        Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 74.dp), contentAlignment = Alignment.Center) {
             ProgressRing(done, total, size = 74.dp)
         }
         Spacer(Modifier.height(8.dp))
@@ -294,42 +411,59 @@ private fun LearnCard(done: Int, total: Int, next: String?, modifier: Modifier, 
     }
 }
 
-private const val OPERA_GAME =
-    "e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 " +
-        "O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#"
+/** A famous game for the home page: where to open it, what to call it, and its moves. */
+private class Classic(val lessonId: String, val title: String, val byline: String, val moves: List<String>)
 
-/** A small live board replaying Morphy's Opera Game, with real piece animation. */
+/** Every game in the Immortal games track that starts from the opening position. */
+private val CLASSICS: List<Classic> by lazy {
+    LessonLibrary.lessons.filter { it.category == LessonCategory.CLASSICS }.mapNotNull { lesson ->
+        val demo = lesson.steps.firstOrNull { it is LessonStep.Demo && it.fen == Position.START_FEN } as? LessonStep.Demo
+        demo?.let { Classic(lesson.id, lesson.title, lesson.summary, it.moves.map { m -> m.san }) }
+    }
+}
+
+/**
+ * A small live board replaying the great games, one after another with real piece animation,
+ * starting from a different game each day. Tapping opens the game on show, with its notes.
+ */
 @Composable
-private fun ClassicCard(settings: Settings, modifier: Modifier, onClick: () -> Unit) {
+private fun ClassicCard(settings: Settings, modifier: Modifier, onClick: (String) -> Unit) {
     val colors = Ivory.colors
     val motion = LocalMotionEnabled.current
+    val classics = CLASSICS
     val tracker = remember { PieceTracker() }
+    var index by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % classics.size.coerceAtLeast(1)) }
     var board by remember { mutableStateOf(BoardState(pieces = tracker.fresh(ChessGame().board()))) }
-    var moveLabel by remember { mutableStateOf("Paris, 1858") }
+    var moveLabel by remember { mutableStateOf("") }
     LaunchedEffect(motion) {
-        if (!motion) return@LaunchedEffect
-        val moves = movetext(OPERA_GAME).map { it.san }
+        if (!motion || classics.isEmpty()) return@LaunchedEffect
         while (true) {
+            val classic = classics[index]
             val game = ChessGame()
             var pieces: List<BoardPiece> = tracker.update(board.pieces, game.board())
             board = BoardState(pieces = pieces)
-            moveLabel = "Paris, 1858"
+            moveLabel = ""
             delay(1_600)
-            for ((i, san) in moves.withIndex()) {
-                val record = game.playSan(san)
+            // Long games move a little quicker, so each one fits a visit to the page.
+            val pace = if (classic.moves.size > 60) 950L else 1_350L
+            for ((i, san) in classic.moves.withIndex()) {
+                val record = runCatching { game.playSan(san) }.getOrNull() ?: break
                 pieces = tracker.update(pieces, game.board(), PieceTracker.forwardHints(record.move))
                 board = BoardState(
                     pieces = pieces,
                     lastMove = record.move.from to record.move.to,
                     checkSquare = if (game.inCheck()) game.kingSquare(game.sideToMove) else null,
+                    toppledKing = if (game.result?.reason == app.ivory.chess.domain.engine.EndReason.CHECKMATE) game.kingSquare(game.sideToMove) else null,
                 )
                 moveLabel = "${i / 2 + 1}${if (i % 2 == 0) "." else "…"} $san"
-                delay(1_350)
+                delay(pace)
             }
             delay(3_500)
+            index = (index + 1) % classics.size
         }
     }
-    IvoryCard(modifier.fillMaxWidth(), onClick = onClick) {
+    val shown = classics.getOrNull(index)
+    IvoryCard(modifier.fillMaxWidth(), onClick = { shown?.let { onClick(it.lessonId) } }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ChessBoard(
                 state = board,
@@ -344,10 +478,21 @@ private fun ClassicCard(settings: Settings, modifier: Modifier, onClick: () -> U
             Column(Modifier.weight(1f)) {
                 Text("Watch a classic", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp), color = colors.accent)
                 Spacer(Modifier.height(2.dp))
-                Text("The Opera Game", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                Text("Paul Morphy's seventeen-move masterpiece", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                AnimatedContent(
+                    targetState = shown,
+                    transitionSpec = { fadeIn(tween(420, delayMillis = 120)) togetherWith fadeOut(tween(220)) },
+                    label = "classic",
+                ) { c ->
+                    Column {
+                        Text(c?.title ?: "Immortal games", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                        Text(c?.byline.orEmpty(), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
-                Text(moveLabel, style = MaterialTheme.typography.labelLarge, color = colors.textTertiary)
+                Text(
+                    moveLabel.ifEmpty { if (classics.isEmpty()) "" else "Game ${index + 1} of ${classics.size}" },
+                    style = MaterialTheme.typography.labelLarge, color = colors.textTertiary,
+                )
             }
         }
     }

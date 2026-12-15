@@ -2,10 +2,14 @@ package app.ivory.chess.ui.board
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.ivory.chess.domain.engine.Piece
+import app.ivory.chess.ui.board.sculpt.PieceSet
 import app.ivory.chess.ui.board.sculpt.StauntonSet
 import java.io.File
 import java.util.concurrent.Executors
@@ -39,6 +43,9 @@ object PieceAtlas {
     /** Ticks whenever a render lands. Read it while drawing to redraw when pieces arrive. */
     val revision = mutableIntStateOf(0)
 
+    /** The set drawn when none is named. Observable: changing it redraws every board. */
+    var set: PieceSet by mutableStateOf(PieceSet.IVORY)
+
     private val images = HashMap<Long, ImageBitmap>()
     private val pending = HashSet<Long>()
     private val locks = Array(7) { Any() }
@@ -54,32 +61,43 @@ object PieceAtlas {
         else -> 22f
     }
 
-    /** The image to draw [piece] at about [px] pixels square, or null if nothing is ready yet. */
-    fun image(piece: Int, px: Int): ImageBitmap? {
+    /**
+     * The image to draw [piece] of [set] at about [px] pixels square, or null if nothing is
+     * ready yet. While a newly chosen set is being sculpted, another set stands in for it.
+     */
+    fun image(piece: Int, px: Int, set: PieceSet = this.set): ImageBitmap? {
         val bucket = when {
             px <= 72 -> 64
             px <= 140 -> 128
             px <= 280 -> BOARD
             else -> SHOWCASE
         }
-        cached(piece, bucket)?.let { return it }
+        cached(piece, bucket, set)?.let { return it }
         val type = Piece.type(piece)
-        if (!async) return renderNow(piece, type, bucket)
+        if (!async) return renderNow(piece, type, bucket, set)
         // Small sizes come from the board render in a moment's work.
         if (bucket == 64 || bucket == 128) {
-            if (cached(piece, BOARD) != null) return renderNow(piece, type, bucket)
-            queue(type, BOARD)
-            return null
+            if (cached(piece, BOARD, set) != null) return renderNow(piece, type, bucket, set)
+            queue(type, BOARD, set)
+            return standIn(piece, bucket)
         }
-        queue(type, bucket)
-        return cached(piece, BOARD) ?: cached(piece, SHOWCASE)
+        queue(type, bucket, set)
+        return cached(piece, BOARD, set) ?: cached(piece, SHOWCASE, set) ?: standIn(piece, bucket)
     }
 
-    /** Sculpts (or loads) every piece ahead of time, board sizes first. */
-    fun prewarm() {
+    /** Any set's render of [piece] near [bucket], to show while the wanted one is made. */
+    private fun standIn(piece: Int, bucket: Int): ImageBitmap? {
+        for (s in PieceSet.entries) {
+            for (b in listOf(bucket, BOARD, SHOWCASE)) cached(piece, b, s)?.let { return it }
+        }
+        return null
+    }
+
+    /** Sculpts (or loads) every piece of [set] ahead of time, board sizes first. */
+    fun prewarm(set: PieceSet = this.set) {
         worker.execute { cacheDir?.listFiles()?.filterNot { it.name.startsWith("v${VERSION}_") }?.forEach { it.delete() } }
-        for (type in TYPES) queue(type, BOARD)
-        for (type in TYPES) queue(type, SHOWCASE)
+        for (type in TYPES) queue(type, BOARD, set)
+        for (type in TYPES) queue(type, SHOWCASE, set)
     }
 
     private val outlines = HashMap<Int, FloatArray>()
@@ -90,7 +108,8 @@ object PieceAtlas {
      */
     fun outline(piece: Int): FloatArray? {
         synchronized(outlines) { outlines[piece] }?.let { return it }
-        val image = cached(piece, BOARD) ?: return null
+        // The carving is the same in every set, so any set's render will do.
+        val image = PieceSet.entries.firstNotNullOfOrNull { cached(piece, BOARD, it) } ?: return null
         val s = image.width
         val px = IntArray(s * s)
         image.readPixels(px)
@@ -107,51 +126,51 @@ object PieceAtlas {
         return box
     }
 
-    private fun cached(piece: Int, bucket: Int): ImageBitmap? = synchronized(images) { images[key(piece, bucket)] }
+    private fun cached(piece: Int, bucket: Int, set: PieceSet): ImageBitmap? = synchronized(images) { images[key(piece, bucket, set)] }
 
-    private fun queue(type: Int, size: Int) {
-        val k = key(Piece.of(Piece.WHITE, type), size)
+    private fun queue(type: Int, size: Int, set: PieceSet) {
+        val k = key(Piece.of(Piece.WHITE, type), size, set)
         synchronized(pending) { if (!pending.add(k)) return }
         worker.execute {
-            synchronized(locks[type]) { if (cached(Piece.of(Piece.WHITE, type), size) == null) renderType(type, size) }
+            synchronized(locks[type]) { if (cached(Piece.of(Piece.WHITE, type), size, set) == null) renderType(type, size, set) }
             synchronized(pending) { pending.remove(k) }
             revision.intValue++
         }
     }
 
-    private fun renderNow(piece: Int, type: Int, bucket: Int): ImageBitmap {
+    private fun renderNow(piece: Int, type: Int, bucket: Int, set: PieceSet): ImageBitmap {
         synchronized(locks[type]) {
-            cached(piece, bucket)?.let { return it }
+            cached(piece, bucket, set)?.let { return it }
             if (bucket == 64 || bucket == 128) {
-                val source = cached(piece, BOARD) ?: run { renderType(type, BOARD); cached(piece, BOARD)!! }
-                return downsample(source, bucket).also { synchronized(images) { images[key(piece, bucket)] = it } }
+                val source = cached(piece, BOARD, set) ?: run { renderType(type, BOARD, set); cached(piece, BOARD, set)!! }
+                return downsample(source, bucket).also { synchronized(images) { images[key(piece, bucket, set)] = it } }
             }
-            renderType(type, bucket)
-            return cached(piece, bucket)!!
+            renderType(type, bucket, set)
+            return cached(piece, bucket, set)!!
         }
     }
 
     /** Must hold the type's lock. Loads both colours from disk, or sculpts and stores them. */
-    private fun renderType(type: Int, size: Int) {
+    private fun renderType(type: Int, size: Int, set: PieceSet) {
         val white = Piece.of(Piece.WHITE, type)
         val black = Piece.of(Piece.BLACK, type)
         val dir = cacheDir
-        val files = dir?.let { listOf(File(it, name(white, size)), File(it, name(black, size))) }
+        val files = dir?.let { listOf(File(it, name(white, size, set)), File(it, name(black, size, set))) }
         if (files != null && files.all { it.isFile }) {
             val loaded = files.map { BitmapFactory.decodeFile(it.absolutePath) }
             if (loaded.all { it != null }) {
                 synchronized(images) {
-                    images[key(white, size)] = loaded[0]!!.asImageBitmap()
-                    images[key(black, size)] = loaded[1]!!.asImageBitmap()
+                    images[key(white, size, set)] = loaded[0]!!.asImageBitmap()
+                    images[key(black, size, set)] = loaded[1]!!.asImageBitmap()
                 }
                 return
             }
         }
-        val (ivory, ebony) = StauntonSet.render(type, size)
-        val bitmaps = listOf(ivory, ebony).map { Bitmap.createBitmap(it, size, size, Bitmap.Config.ARGB_8888) }
+        val (light, dark) = StauntonSet.render(type, size, set = set)
+        val bitmaps = listOf(light, dark).map { Bitmap.createBitmap(it, size, size, Bitmap.Config.ARGB_8888) }
         synchronized(images) {
-            images[key(white, size)] = bitmaps[0].asImageBitmap()
-            images[key(black, size)] = bitmaps[1].asImageBitmap()
+            images[key(white, size, set)] = bitmaps[0].asImageBitmap()
+            images[key(black, size, set)] = bitmaps[1].asImageBitmap()
         }
         if (dir != null && files != null) {
             runCatching {
@@ -188,7 +207,9 @@ object PieceAtlas {
         return Bitmap.createBitmap(out, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
-    private fun key(piece: Int, size: Int): Long = piece * 10_000L + size
+    private fun key(piece: Int, size: Int, set: PieceSet): Long = set.ordinal * 1_000_000L + piece * 10_000L + size
 
-    private fun name(piece: Int, size: Int) = "v${VERSION}_${piece}_$size.png"
+    /** The ivory set keeps the names earlier versions wrote, so its cache survives the update. */
+    private fun name(piece: Int, size: Int, set: PieceSet) =
+        if (set == PieceSet.IVORY) "v${VERSION}_${piece}_$size.png" else "v${VERSION}_${set.id}_${piece}_$size.png"
 }

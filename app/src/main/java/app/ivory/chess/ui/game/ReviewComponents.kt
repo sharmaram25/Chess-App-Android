@@ -1,5 +1,6 @@
 package app.ivory.chess.ui.game
 
+import app.ivory.chess.ui.tour.tourTarget
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -325,9 +326,13 @@ fun CoachLine(review: ReviewUi?, moment: ReviewMoment?, modifier: Modifier = Mod
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                m.bestSan?.let { "Best was $it" } ?: m.quality.aside(),
+                                listOfNotNull(m.highlight, m.bestSan?.let { "Best was $it" }).joinToString(" · ").ifEmpty { m.quality.aside() },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (m.bestSan != null) MoveQuality.BEST.tint else colors.textTertiary,
+                                color = when {
+                                    m.highlight != null -> colors.accent
+                                    m.bestSan != null -> MoveQuality.BEST.tint
+                                    else -> colors.textTertiary
+                                },
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -387,14 +392,14 @@ fun EvalChip(text: String, whiteWin: Float, modifier: Modifier = Modifier) {
 fun ReviewPanel(state: GameUiState, onScrub: (Int) -> Unit, modifier: Modifier = Modifier) {
     val review = state.review ?: return
     Column(modifier.fillMaxWidth()) {
-        CoachLine(review, state.moment)
+        Box(Modifier.tourTarget("review.coach")) { CoachLine(review, state.moment) }
         Spacer(Modifier.height(8.dp))
         EvalGraph(
             whiteWin = review.whiteWin,
             qualities = review.qualities,
             selectedPly = state.viewPly,
             onScrub = if (review.ready) onScrub else null,
-            modifier = Modifier.fillMaxWidth().height(ReviewGraphHeight),
+            modifier = Modifier.fillMaxWidth().height(ReviewGraphHeight).tourTarget("review.graph"),
         )
     }
 }

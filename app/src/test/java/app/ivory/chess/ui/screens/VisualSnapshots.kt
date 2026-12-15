@@ -53,6 +53,23 @@ import app.ivory.chess.ui.settings.SettingsScreen
 import app.ivory.chess.ui.theme.BoardThemes
 import app.ivory.chess.ui.theme.IvoryTheme
 import app.ivory.chess.ui.theme.LocalMotionEnabled
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
+import app.ivory.chess.domain.insight.GameInsights
+import app.ivory.chess.domain.profile.Achievement
+import app.ivory.chess.domain.profile.GameOutcome
+import app.ivory.chess.domain.profile.GameRecord
+import app.ivory.chess.domain.profile.Profile
+import app.ivory.chess.ui.game.InsightPresenter
+import app.ivory.chess.ui.profile.ProfilePresenter
+import app.ivory.chess.ui.profile.ProfileScreen
+import app.ivory.chess.ui.profile.ProfileUi
+import app.ivory.chess.ui.tour.LocalTour
+import app.ivory.chess.ui.tour.Tour
+import app.ivory.chess.ui.tour.TourController
+import app.ivory.chess.ui.tour.TourOverlay
+import app.ivory.chess.ui.tour.Tours
 import org.junit.Rule
 import org.junit.Test
 
@@ -351,7 +368,7 @@ class VisualSnapshots {
 
     @Test
     fun settings() {
-        paparazzi.snapshot { Themed(true) { SettingsScreen(homeSettings, {}, {}) } }
+        paparazzi.snapshot { Themed(true) { SettingsScreen(homeSettings.copy(pieceSetId = "boxwood", boardThemeId = "mahogany"), {}, {}) } }
     }
 
     @Test
@@ -363,5 +380,119 @@ class VisualSnapshots {
                 }
             }
         }
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Profile, insights and tours
+    // --------------------------------------------------------------------------------------------
+
+    /** A player a few weeks in: a rising rating, a streak, some achievements and kept games. */
+    private val sampleProfile: Profile by lazy {
+        val g = game(*opera.toTypedArray())
+        val uci = g.history.map { it.move.uci() }
+        val day = 20_000L
+        val games = listOf(
+            GameRecord(5, true, Difficulty.MASTER, Piece.WHITE, 'W', "CHECKMATE", uci, 91.4f, 62.0f, "Philidor Defence", null, listOf("SACRIFICE", "BACK_RANK_MATE"), emptyList(), 1184, 31),
+            GameRecord(4, true, Difficulty.TACTICAL, Piece.BLACK, 'L', "CHECKMATE", uci, 71.2f, 88.0f, "Italian Game", "italian", emptyList(), listOf("FORK"), 1153, -12),
+            GameRecord(3, false, null, -1, 'W', "RESIGNATION", uci, 80.0f, 74.5f, "Ruy Lopez", "ruy-lopez", listOf("PIN"), emptyList()),
+            GameRecord(2, true, Difficulty.TACTICAL, Piece.WHITE, 'D', "THREEFOLD_REPETITION", uci, 84.0f, 83.0f, null, null, emptyList(), emptyList(), 1165, 4),
+        )
+        Profile(
+            rating = 1184, ratedGames = 14, peak = 1192,
+            history = listOf(800, 860, 905, 948, 1001, 980, 1032, 1070, 1099, 1141, 1161, 1165, 1153, 1184),
+            games = games,
+            achievements = mapOf("FIRST_GAME" to 1L, "FIRST_WIN" to 2L, "BEAT_NOVICE" to 3L, "BEAT_CLUB" to 4L, "CHECKMATE" to 5L, "SACRIFICE" to 6L),
+            lastActiveDay = day, streak = 4, bestStreak = 6,
+        )
+    }
+    private val sampleCompleted = setOf("pieces", "castling", "fork", "italian", "check", "values", "pin")
+    private val profileUi: ProfileUi get() = ProfilePresenter.present(sampleProfile, sampleCompleted)
+
+    @Test
+    fun homeWithProfile() {
+        val g = gameState(game(*italian), homeSettings)
+        paparazzi.snapshot {
+            Themed(true) { HomeScreen(homeSettings, g, 7, LessonLibrary.lessons.size, {}, {}, {}, {}, {}, {}, profile = profileUi) }
+        }
+    }
+
+    /** At the largest system font size nothing on the home page may clip. */
+    @Test
+    fun homeLargeFont() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(fontScale = 1.6f))
+        val g = gameState(game(*italian), homeSettings)
+        paparazzi.snapshot {
+            Themed(false) { HomeScreen(homeSettings, g, 7, LessonLibrary.lessons.size, {}, {}, {}, {}, {}, {}, profile = profileUi) }
+        }
+    }
+
+    @Composable
+    private fun WithTour(tour: Tour, step: Int, content: @Composable () -> Unit) {
+        val controller = remember { TourController(isSeen = { false }, markSeen = {}).also { it.preview(tour, step) } }
+        CompositionLocalProvider(LocalTour provides controller) {
+            Box(Modifier.fillMaxSize()) {
+                content()
+                TourOverlay(controller)
+            }
+        }
+    }
+
+    @Test
+    fun tourHomePlay() {
+        val g = gameState(game(*italian), homeSettings)
+        paparazzi.snapshot {
+            Themed(true) {
+                WithTour(Tours.HOME, Tours.HOME.steps.indexOfFirst { it.target == "home.play" }) {
+                    HomeScreen(homeSettings, g, 7, LessonLibrary.lessons.size, {}, {}, {}, {}, {}, {}, profile = profileUi)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun tourWelcomeLight() {
+        paparazzi.snapshot {
+            Themed(false) {
+                WithTour(Tours.HOME, 0) {
+                    HomeScreen(homeSettings, GameUiState(), 7, LessonLibrary.lessons.size, {}, {}, {}, {}, {}, {}, profile = profileUi)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun tourReviewCoach() {
+        val s = Settings(difficulty = Difficulty.MASTER)
+        paparazzi.snapshot {
+            Themed(true) {
+                WithTour(Tours.REVIEW, 1) { GameContent(reviewState(28, s, showSummary = false), NoActions, false, {}, {}, {}) }
+            }
+        }
+    }
+
+    @Test
+    fun profilePage() {
+        paparazzi.snapshot { Themed(true) { ProfileScreen(profileUi, {}, {}, {}) } }
+    }
+
+    @Test
+    fun profilePageLight() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(screenHeight = 4200))
+        paparazzi.snapshot { Themed(false) { ProfileScreen(profileUi, {}, {}, {}) } }
+    }
+
+    /** The result card once the game has been read: rating, opening, the tactics, the unlocks. */
+    @Test
+    fun gameSummaryInsight() {
+        val s = Settings(difficulty = Difficulty.MASTER)
+        val g = game(*opera.toTypedArray())
+        val insight = GameInsights.analyse(Position.START_FEN, g.history.map { it.move }, g.result, operaAnalysis)
+        val ui = InsightPresenter.present(
+            insight, Piece.WHITE, s.difficulty.label, sampleCompleted,
+            GameOutcome(1153, 1184, listOf(Achievement.SACRIFICE, Achievement.BEAT_IM), studiedOpening = false),
+            rating = 1184, provisional = false,
+        )
+        val state = reviewState(opera.size, s, showSummary = true).copy(insight = ui)
+        paparazzi.snapshot { Themed(true) { GameContent(state, NoActions, false, {}, {}, {}) } }
     }
 }

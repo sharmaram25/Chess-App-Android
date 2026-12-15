@@ -84,6 +84,11 @@ import app.ivory.chess.domain.engine.Piece
 import app.ivory.chess.domain.engine.Square
 import app.ivory.chess.ui.theme.BoardTheme
 import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import androidx.compose.animation.core.animate
+import androidx.compose.runtime.mutableFloatStateOf
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -243,8 +248,9 @@ fun ChessBoard(
         ) {
             BoardSurface(state, theme, squarePx, rotation, drag)
             if (showHints) HintLayer(state, theme, squarePx, drag)
-            PiecesLayer(state, squarePx, squareDp, rotation, drag, faceToFace, whiteAtBottom, screenUp, entrance && app.ivory.chess.ui.theme.LocalMotionEnabled.current)
-            CaptureBurstLayer(state.captureFx, squarePx)
+            val plan = rememberMotionPlan(state.pieces, drag, app.ivory.chess.ui.theme.LocalPiecePace.current)
+            PiecesLayer(state, plan, squarePx, squareDp, rotation, drag, faceToFace, whiteAtBottom, screenUp, entrance && app.ivory.chess.ui.theme.LocalMotionEnabled.current)
+            CaptureBurstLayer(state.captureFx, squarePx, plan.captureAtMs)
             ArrowLayer(state.arrows)
         }
 
@@ -296,6 +302,9 @@ private class DragController {
         fromSquare = -1
         releasedId = null
     }
+
+    /** A piece was just let go and has not yet glided onto its square. */
+    val hasRelease: Boolean get() = releasedId != null
 
     fun consumeRelease(id: Long): Offset? {
         if (releasedId != id) return null
@@ -545,14 +554,58 @@ private fun DrawScope.drawCaptureCorners(tl: Offset, sq: Float, color: Color, p:
 private class GhostRegistry {
     var lastIds: Map<Long, BoardPiece> = emptyMap()
     val ghosts = LinkedHashMap<Long, BoardPiece>()
+
+    /** How long each ghost holds before it breaks: until the piece taking it arrives. */
+    val holds = HashMap<Long, Int>()
     var lastInput: List<BoardPiece>? = null
     var newIds: Set<Long> = emptySet()
     var batchEntrance = false
 }
 
+/**
+ * The choreography of one board change: which pieces set off late (the rook behind the king
+ * when castling) and when a captured piece is reached (so it breaks as the taker lands, not
+ * as it sets off).
+ */
+private class MotionPlan(val startDelays: Map<Long, Int> = emptyMap(), val captureAtMs: Int = 0)
+
+private class MotionMemory {
+    var input: List<BoardPiece>? = null
+    var plan = MotionPlan()
+}
+
+@Composable
+private fun rememberMotionPlan(pieces: List<BoardPiece>, drag: DragController, pace: Float): MotionPlan {
+    val memory = remember { MotionMemory() }
+    val previous = memory.input
+    if (previous !== pieces) {
+        memory.input = pieces
+        memory.plan = if (previous == null) MotionPlan() else planMotion(previous, pieces, drag.hasRelease, pace)
+    }
+    return memory.plan
+}
+
+private fun planMotion(previous: List<BoardPiece>, pieces: List<BoardPiece>, dropped: Boolean, pace: Float): MotionPlan {
+    val before = previous.associateBy { it.id }
+    val moved = pieces.mapNotNull { p -> before[p.id]?.takeIf { it.square != p.square }?.let { p to it.square } }
+    val delays = HashMap<Long, Int>()
+    val castlingKing = moved.firstOrNull { (p, from) ->
+        Piece.type(p.piece) == Piece.KING && kotlin.math.abs(Square.file(p.square) - Square.file(from)) == 2
+    }
+    if (castlingKing != null) {
+        moved.filter { (p, _) -> Piece.type(p.piece) == Piece.ROOK && Piece.color(p.piece) == Piece.color(castlingKing.first.piece) }
+            .forEach { (p, _) -> delays[p.id] = PieceMotion.castleRookDelayMs(pace) }
+    }
+    val longest = moved.filter { it.first.id !in delays }.maxOfOrNull { (p, from) -> PieceMotion.travelMs(from, p.square, pace) } ?: 0
+    // A dropped piece is already on its square: the capture happens at once.
+    val captureAt = if (dropped) 40 else (longest * 0.82f).toInt()
+    return MotionPlan(delays, captureAt)
+}
+
 @Composable
 private fun PiecesLayer(
     state: BoardState,
+    plan: MotionPlan,
     squarePx: Float,
     squareDp: Dp,
     rotation: State<Float>,
@@ -566,7 +619,10 @@ private fun PiecesLayer(
     var ghostVersion by remember { mutableIntStateOf(0) }
     if (registry.lastInput !== state.pieces) {
         val current = state.pieces.associateBy { it.id }
-        registry.lastIds.values.filter { it.id !in current }.forEach { registry.ghosts[it.id] = it }
+        registry.lastIds.values.filter { it.id !in current }.forEach {
+            registry.ghosts[it.id] = it
+            registry.holds[it.id] = plan.captureAtMs
+        }
         current.keys.forEach { registry.ghosts.remove(it) }
         val firstShow = registry.lastInput == null
         val newIds = if (firstShow && !entrance) emptySet() else current.keys - registry.lastIds.keys
@@ -597,14 +653,17 @@ private fun PiecesLayer(
                     toppled = state.toppledKing == p.square,
                     upsideDown = faceToFace && Piece.color(p.piece) == topColor,
                     entranceDelayMs = entranceDelay,
+                    startDelayMs = plan.startDelays[p.id] ?: 0,
+                    shakeId = state.shake?.takeIf { it.square == p.square }?.id,
                     screenUp = screenUp,
                 )
             }
         }
         for (g in ghosts) {
             key("ghost-${g.id}") {
-                GhostPiece(g, squarePx, squareDp, rotation, upsideDown = faceToFace && Piece.color(g.piece) == topColor) {
+                GhostPiece(g, squarePx, squareDp, rotation, upsideDown = faceToFace && Piece.color(g.piece) == topColor, holdMs = registry.holds[g.id] ?: 0) {
                     registry.ghosts.remove(g.id)
+                    registry.holds.remove(g.id)
                     ghostVersion++
                 }
             }
@@ -619,6 +678,24 @@ private fun entranceDelayFor(square: Int): Int {
     return depth * 70 + Square.file(square) * 28
 }
 
+/**
+ * One flight: where it started, where it lands, how high the piece is carried (0..1) and how far
+ * along it is. Path and progress change together, in one step, so no frame can show a piece at
+ * the old path's end.
+ */
+private class Flight(var from: Offset, var to: Offset, var arc: Float = 0f) {
+    val t = mutableFloatStateOf(1f)
+    val flying = mutableStateOf(false)
+
+    fun at(): Offset = lerp(from, to, t.floatValue)
+}
+
+/** What a piece looked like before it changed (promotion), and how many times it has changed. */
+private class Appearance(var current: Int) {
+    var before = current
+    var changes = 0
+}
+
 @Composable
 private fun PieceView(
     piece: BoardPiece,
@@ -630,27 +707,92 @@ private fun PieceView(
     toppled: Boolean,
     upsideDown: Boolean,
     entranceDelayMs: Int,
+    startDelayMs: Int,
+    shakeId: Long?,
     screenUp: Float,
 ) {
     val target = squareTopLeft(piece.square, squarePx)
-    val position = remember { Animatable(target, Offset.VectorConverter) }
     val isDragged = drag.pieceId == piece.id
+    val pace = app.ivory.chess.ui.theme.LocalPiecePace.current
+    val motion = app.ivory.chess.ui.theme.LocalMotionEnabled.current
+    val currentStartDelay by rememberUpdatedState(startDelayMs)
 
-    LaunchedEffect(squarePx) { position.snapTo(squareTopLeft(piece.square, squarePx)) }
+    // ---- Travel: a carried arc from square to square.
+    val flight = remember { Flight(target, target) }
+    val landing = remember { Animatable(0f) }
+
+    LaunchedEffect(squarePx) {
+        flight.from = target
+        flight.to = target
+        flight.t.floatValue = 1f
+    }
     LaunchedEffect(target, isDragged) {
         if (isDragged) return@LaunchedEffect
-        drag.consumeRelease(piece.id)?.let { position.snapTo(it) }
-        if (position.value != target) {
-            position.animateTo(target, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 900f))
+        val released = drag.consumeRelease(piece.id)
+        val start = released ?: flight.at()
+        val squares = (start - target).getDistance() / squarePx.coerceAtLeast(1f)
+        if (squares < 0.01f || !motion) {
+            flight.from = target
+            flight.to = target
+            flight.t.floatValue = 1f
+            flight.flying.value = false
+            return@LaunchedEffect
         }
+        // Path and progress change in one step.
+        flight.from = start
+        flight.to = target
+        flight.t.floatValue = 0f
+        flight.flying.value = true
+        try {
+            if (released != null) {
+                // Let go over (or near) the square: it simply settles in, already in the hand.
+                flight.arc = 0f
+                animate(0f, 1f, animationSpec = tween(PieceMotion.settleMs(squares, pace), easing = FastOutSlowInEasing)) { v, _ -> flight.t.floatValue = v }
+            } else {
+                flight.arc = 0f
+                if (currentStartDelay > 0) delay(currentStartDelay.toLong())
+                val knight = Piece.type(piece.piece) == Piece.KNIGHT && squares in 2.1f..2.4f
+                // Carried a little higher the further it goes; a knight hops.
+                flight.arc = if (knight) 1f else (0.3f + 0.07f * squares).coerceAtMost(0.62f)
+                animate(0f, 1f, animationSpec = tween(PieceMotion.travelMs(squares, pace), easing = PieceMotion.Easing)) { v, _ -> flight.t.floatValue = v }
+            }
+        } finally {
+            flight.flying.value = false
+        }
+        // Touch down: the felt meets the board.
+        landing.snapTo(1f)
+        landing.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 900f))
     }
 
+    // ---- Appearing (set-up cascade).
     val appear = remember { Animatable(if (entranceDelayMs < 0) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (entranceDelayMs >= 0) {
             delay(entranceDelayMs.toLong())
             appear.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 380f))
         }
+    }
+
+    // ---- Becoming something else (promotion): once it lands, the pawn turns into its new piece.
+    val look = remember { Appearance(piece.piece) }
+    if (look.current != piece.piece) {
+        look.before = look.current
+        look.current = piece.piece
+        look.changes++
+    }
+    val morph = remember(look.changes) { Animatable(if (look.changes == 0 || !motion) 1f else 0f) }
+    LaunchedEffect(look.changes) {
+        if (look.changes == 0 || !motion) return@LaunchedEffect
+        snapshotFlow { flight.flying.value || flight.t.floatValue < 1f }.first { !it }
+        morph.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+    }
+
+    // ---- Refusing (illegal move): a quick shake of the head.
+    val shake = remember { Animatable(1f) }
+    LaunchedEffect(shakeId) {
+        if (shakeId == null || !motion) return@LaunchedEffect
+        shake.snapTo(0f)
+        shake.animateTo(1f, tween(380, easing = LinearEasing))
     }
 
     val lift by animateFloatAsState(
@@ -672,18 +814,24 @@ private fun PieceView(
             topple.snapTo(0f)
         }
     }
-    val moving = position.isRunning
+    val moving = flight.flying.value
+    // The piece's own "up" on screen (pieces turned to face the far player rise the other way).
+    val pieceUp = if (upsideDown) -screenUp else screenUp
 
     Box(
         Modifier
             .size(squareDp)
             .zIndex(if (isDragged) 10f else if (moving) 5f else 1f)
             .graphicsLayer {
-                val tl = if (isDragged) drag.topLeftFor(drag.position, squarePx, screenUp) else position.value
+                val t = flight.t.floatValue
+                val air = flight.arc * sin(t * PI.toFloat())
+                val tl = if (isDragged) drag.topLeftFor(drag.position, squarePx, screenUp) else lerp(flight.from, flight.to, t)
                 val a = appear.value
-                translationX = tl.x
-                translationY = tl.y + screenUp * squarePx * 0.35f * (1f - a)
-                val s = pop * (1f + 0.15f * lift) * (0.72f + 0.28f * a)
+                val sh = shake.value
+                val wiggle = if (sh < 1f) sin(sh * 6f * PI.toFloat()) * (1f - sh) * squarePx * 0.075f else 0f
+                translationX = tl.x + wiggle
+                translationY = tl.y + screenUp * squarePx * 0.35f * (1f - a) + pieceUp * squarePx * 0.17f * air
+                val s = pop * (1f + 0.15f * lift) * (1f + 0.07f * air) * (0.72f + 0.28f * a)
                 scaleX = s
                 scaleY = s
                 alpha = a.coerceIn(0f, 1f)
@@ -696,11 +844,37 @@ private fun PieceView(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    // A checkmated king topples over its base.
+                    // A checkmated king topples over its base; a landing piece settles onto it.
                     transformOrigin = TransformOrigin(0.5f, 0.86f)
                     rotationZ = -82f * topple.value
+                    val l = landing.value
+                    scaleX = 1f + 0.012f * l
+                    scaleY = 1f - 0.022f * l
                 },
-        ) { drawPiece(piece.piece, lift = lift) }
+        ) {
+            val air = flight.arc * sin(flight.t.floatValue * PI.toFloat())
+            // The shadow stays on the board while the piece is carried above it.
+            val ground = squarePx * 0.17f * air
+            val carried = maxOf(lift, air * 0.75f)
+            val m = morph.value
+            if (m >= 1f) {
+                drawPiece(piece.piece, lift = carried, groundOffset = ground)
+            } else {
+                val glow = sin(m * PI.toFloat())
+                if (glow > 0f) {
+                    drawCircle(
+                        Brush.radialGradient(listOf(Color(0xFFFFF1CF).copy(alpha = 0.55f * glow), Color.Transparent)),
+                        radius = size.minDimension * 0.62f,
+                        center = Offset(size.width / 2f, size.height * 0.55f),
+                    )
+                }
+                val swell = 1f + 0.1f * glow
+                scale(swell, pivot = Offset(size.width / 2f, size.height * 0.86f)) {
+                    drawPiece(look.before, lift = carried, groundOffset = ground, alpha = 1f - m)
+                    drawPiece(piece.piece, lift = carried, groundOffset = ground, alpha = m, shadow = false)
+                }
+            }
+        }
     }
 }
 
@@ -711,13 +885,15 @@ private fun GhostPiece(
     squareDp: Dp,
     rotation: State<Float>,
     upsideDown: Boolean,
+    holdMs: Int,
     onFinished: () -> Unit,
 ) {
     val fade = remember { Animatable(1f) }
     val finished by rememberUpdatedState(onFinished)
     LaunchedEffect(Unit) {
-        delay(110)
-        fade.animateTo(0f, tween(230, easing = FastOutSlowInEasing))
+        // Stand until the capturing piece arrives, then give way.
+        delay(holdMs.toLong().coerceAtLeast(0L))
+        fade.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
         finished()
     }
     val tl = squareTopLeft(piece.square, squarePx)
@@ -735,7 +911,7 @@ private fun GhostPiece(
                 rotationZ = -rotation.value + if (upsideDown) 180f else 0f
             },
     ) {
-        Canvas(Modifier.fillMaxSize()) { drawPiece(piece.piece, shadow = false) }
+        Canvas(Modifier.fillMaxSize()) { drawPiece(piece.piece, shadow = fade.value >= 1f) }
     }
 }
 
@@ -746,14 +922,16 @@ private fun GhostPiece(
 private class Shard(val angle: Float, val speed: Float, val size: Float, val spin: Float)
 
 @Composable
-private fun CaptureBurstLayer(fx: CaptureFx?, squarePx: Float) {
+private fun CaptureBurstLayer(fx: CaptureFx?, squarePx: Float, delayMs: Int) {
     if (fx == null) return
     val progress = remember(fx.id) { Animatable(0f) }
+    val startAt = remember(fx.id) { delayMs }
     val shards = remember(fx.id) {
         val rnd = Random(fx.id)
         List(16) { Shard(rnd.nextFloat() * 6.283f, 0.55f + rnd.nextFloat() * 0.75f, 0.035f + rnd.nextFloat() * 0.05f, rnd.nextFloat() * 4f - 2f) }
     }
-    LaunchedEffect(fx.id) { progress.animateTo(1f, tween(620, delayMillis = 90, easing = LinearEasing)) }
+    // The burst comes as the capturing piece lands, not as it sets off.
+    LaunchedEffect(fx.id) { progress.animateTo(1f, tween(620, delayMillis = startAt.coerceAtLeast(30), easing = LinearEasing)) }
     val tone = if (Piece.color(fx.capturedPiece) == Piece.WHITE) Color(0xFFFFF6E6) else Color(0xFF2A2E36)
     Canvas(Modifier.fillMaxSize()) {
         val t = progress.value

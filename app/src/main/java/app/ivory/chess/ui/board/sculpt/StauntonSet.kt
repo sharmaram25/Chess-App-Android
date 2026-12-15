@@ -23,8 +23,8 @@ import kotlin.math.sqrt
  */
 internal object StauntonSet {
 
-    /** Renders [type] in both materials from one sampling of its geometry: (ivory, ebony). */
-    fun render(type: Int, size: Int, ss: Int = 2): Pair<IntArray, IntArray> {
+    /** Renders [type] in both materials from one sampling of its geometry: (light, dark). */
+    fun render(type: Int, size: Int, ss: Int = 2, set: PieceSet = PieceSet.IVORY): Pair<IntArray, IntArray> {
         val r = SculptRenderer(size, ss)
         when (type) {
             Piece.PAWN -> pawn(r)
@@ -34,7 +34,7 @@ internal object StauntonSet {
             Piece.QUEEN -> queen(r)
             else -> king(r)
         }
-        return r.shade(Materials.Ivory) to r.shade(Materials.Ebony)
+        return r.shade(set.light) to r.shade(set.dark)
     }
 
     /** The shared foot, from the board up to the top of the bead (which ends at r = R - 6, y = 11.9). */

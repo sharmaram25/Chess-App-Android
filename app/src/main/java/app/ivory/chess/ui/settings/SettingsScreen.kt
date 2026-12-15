@@ -1,6 +1,21 @@
 package app.ivory.chess.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import app.ivory.chess.data.PiecePace
+import app.ivory.chess.ui.board.sculpt.PieceSet
+import app.ivory.chess.ui.components.pressable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,11 +50,12 @@ import app.ivory.chess.ui.components.SegmentedControl
 import app.ivory.chess.ui.components.ThemeSwatch
 import app.ivory.chess.ui.components.ToggleRow
 import app.ivory.chess.ui.components.entrance
+import app.ivory.chess.ui.theme.BoardTheme
 import app.ivory.chess.ui.theme.BoardThemes
 import app.ivory.chess.ui.theme.Ivory
 
 @Composable
-fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit, onBack: () -> Unit, onReplayTour: () -> Unit = {}) {
     val colors = Ivory.colors
     PageScaffold(title = "Settings", onBack = onBack) {
         Column(
@@ -64,10 +80,23 @@ fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit,
                     Spacer(Modifier.height(18.dp))
                     Text("Board", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                     Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BoardThemes.all.forEach { t ->
-                            ThemeSwatch(t, selected = t.id == settings.boardThemeId, modifier = Modifier.weight(1f)) {
-                                update { it.copy(boardThemeId = t.id) }
+                    BoardThemes.all.chunked(3).forEachIndexed { i, row ->
+                        if (i > 0) Spacer(Modifier.height(12.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { t ->
+                                ThemeSwatch(t, selected = t.id == settings.boardThemeId, modifier = Modifier.weight(1f)) {
+                                    update { it.copy(boardThemeId = t.id) }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text("Pieces", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PieceSet.entries.forEach { set ->
+                            PieceSetSwatch(set, BoardThemes.byId(settings.boardThemeId), selected = set.id == settings.pieceSetId, modifier = Modifier.weight(1f)) {
+                                update { it.copy(pieceSetId = set.id) }
                             }
                         }
                     }
@@ -82,6 +111,18 @@ fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit,
                     ToggleRow("Show legal moves", settings.showLegalMoves, "Dots and corner marks where a piece can go") {
                         update { it.copy(showLegalMoves = !it.showLegalMoves) }
                     }
+                    ToggleRow("Always promote to a queen", settings.autoQueen, "Skip the choice; turn off to underpromote") {
+                        update { it.copy(autoQueen = !it.autoQueen) }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Piece pace", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                    Text("How quickly a moved piece glides to its square", style = MaterialTheme.typography.bodySmall, color = colors.textTertiary)
+                    Spacer(Modifier.height(10.dp))
+                    SegmentedControl(
+                        options = PiecePace.entries.map { it.label },
+                        selectedIndex = settings.piecePace.ordinal,
+                        onSelect = { i -> update { it.copy(piecePace = PiecePace.entries[i]) } },
+                    )
                 }
                 Spacer(Modifier.height(22.dp))
                 SectionLabel("Sound & touch", Modifier.entrance(4))
@@ -99,6 +140,17 @@ fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit,
                     Difficulty.entries.forEachIndexed { i, d ->
                         if (i > 0) Spacer(Modifier.height(10.dp))
                         RecordRow(d, settings)
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                SectionLabel("Help", Modifier.entrance(8))
+                IvoryCard(Modifier.fillMaxWidth().entrance(8), onClick = onReplayTour) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Take the tour again", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                            Text("A guided walk through everything Ivory can do", style = MaterialTheme.typography.bodySmall, color = colors.textTertiary)
+                        }
+                        androidx.compose.material3.Icon(app.ivory.chess.ui.components.IvoryIcons.ChevronRight, null, tint = colors.textTertiary, modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.height(22.dp))
@@ -142,6 +194,40 @@ private fun RecordRow(d: Difficulty, settings: Settings) {
             if (r.games == 0) "No games" else r.toString(),
             style = MaterialTheme.typography.labelLarge,
             color = if (r.games == 0) colors.textTertiary else colors.textSecondary,
+        )
+    }
+}
+
+/** A piece set to choose: a white and a black knight in its materials. */
+@Composable
+private fun PieceSetSwatch(set: PieceSet, board: BoardTheme, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = Ivory.colors
+    val lift by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "set")
+    Column(modifier.pressable(onClick = onClick).semantics { this.selected = selected }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.35f)
+                .graphicsLayer {
+                    scaleX = 0.94f + 0.06f * lift
+                    scaleY = 0.94f + 0.06f * lift
+                }
+                .clip(RoundedCornerShape(14.dp))
+                .border(2.dp, colors.accent.copy(alpha = lift), RoundedCornerShape(14.dp)),
+        ) {
+            // Each colour on the square that shows it best, in the chosen board's colours.
+            Box(Modifier.weight(1f).fillMaxHeight().background(board.dark).padding(vertical = 6.dp)) {
+                PieceGlyph(Piece.of(Piece.WHITE, Piece.KNIGHT), Modifier.fillMaxSize(), shadow = true, set = set)
+            }
+            Box(Modifier.weight(1f).fillMaxHeight().background(board.light).padding(vertical = 6.dp)) {
+                PieceGlyph(Piece.of(Piece.BLACK, Piece.KNIGHT), Modifier.fillMaxSize(), shadow = true, set = set)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            set.label, style = MaterialTheme.typography.labelSmall,
+            color = if (selected) colors.textPrimary else colors.textSecondary,
+            textAlign = TextAlign.Center, maxLines = 2,
         )
     }
 }

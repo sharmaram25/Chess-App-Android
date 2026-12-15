@@ -23,8 +23,8 @@ internal object TacticsContent {
                 success = "Check first, then collect the rook.",
             ),
             puzzle(
-                "4k3/8/8/2n1b3/8/3P4/8/4K3 w - - 0 1", "Pawn fork",
-                "The humblest piece can fork too. Attack both minor pieces.",
+                "4k3/8/8/2n1n3/8/3P4/8/7K w - - 0 1", "Pawn fork",
+                "The humblest piece can fork too. Attack both knights.",
                 solution = "d4", hint = "A pawn attacks diagonally forward.",
                 success = "One of them falls. Pawn forks are deadly because the pawn is worth so little.",
             ),
@@ -51,6 +51,19 @@ internal object TacticsContent {
                 "Bishops fork along diagonals.",
                 solution = "Bb5+", hint = "One diagonal leads to e8, the other to a4.",
                 success = "King and rook, both on the bishop's diagonals.",
+            ),
+        )
+        lesson(
+            "pinned-piece", INTERMEDIATE, "Attacking the pinned piece", "It can't run, so hit it again",
+            study(
+                "rn1qkb1r/ppp2ppp/3p1n2/4p1B1/4P3/2N5/PPP2PPP/R2QKBNR w KQkq - 0 1", "Pile on",
+                "The knight on f6 is pinned: if it moves, the bishop takes the queen. A pinned piece cannot run from a new attack, so bring another attacker against it, ideally one worth less. Here Nd5 hits f6 a second time.",
+                highlights = "f6", arrows = "g5d8 c3d5",
+            ),
+            study(
+                "rn1qkb1r/ppp2ppp/3p1n2/4p1B1/4P3/2N5/PPP2PPP/R2QKBNR w KQkq - 0 1", "Breaking the pin",
+                "The defender's answers: step the queen off the line, put a piece in between (...Be7), or chase the pinning bishop away with ...h6 and ...g5. Know them, so you can pile on before they arrive.",
+                highlights = "d8 g5",
             ),
         )
         lesson(
@@ -227,5 +240,59 @@ internal object TacticsContent {
         )
     }
 
-    val lessons: List<Lesson> = direct + forcing
+    private val material = group(TACTICS, "Winning material") {
+        lesson(
+            "checks-captures-threats", BEGINNER, "Checks, captures, threats", "The habit that wins games",
+            study(
+                "r2qkb1r/ppp2ppp/8/4n3/8/8/PBPP1PPP/RN1QKB1R w KQkq - 0 1", "Look before you move",
+                "Before every move, list the forcing moves: every check, every capture, every threat, for both sides. Here Black's knight eyes d3, with check and a fork. But it stands on a diagonal your bishop already covers.",
+                highlights = "e5 d3", arrows = "b2e5 e5d3",
+            ),
+            puzzle(
+                "r2qkb1r/ppp2ppp/8/4n3/8/8/PBPP1PPP/RN1QKB1R w KQkq - 0 1", "Take what is offered",
+                "Nothing defends the knight. Capture it before it jumps to d3.",
+                solution = "Bxe5", hint = "Your bishop on b2 sees all the way to e5.",
+                success = "A free piece, and the threat is gone. Checks, captures and threats, every move.",
+            ),
+        )
+        lesson(
+            "counting", BEGINNER, "Counting attackers and defenders", "Who wins the fight for a square",
+            study(
+                "r4rk1/ppq2ppp/5n2/3p4/8/2N5/PPP2PPP/R2Q1RK1 w - - 0 1", "Two against one",
+                "Black's d5-pawn is attacked twice, by the knight and the queen, and defended once, by the knight on f6. When attackers outnumber defenders, the target falls. Start the exchange with the cheapest attacker.",
+                highlights = "d5", arrows = "c3d5 d1d5 f6d5",
+            ),
+            puzzle(
+                "r4rk1/ppq2ppp/5n2/3p4/8/2N5/PPP2PPP/R2Q1RK1 w - - 0 1", "Win the pawn",
+                "Capture on d5 in the right order.",
+                solution = "Nxd5 Nxd5 Qxd5", hint = "The knight goes first; the queen last.",
+                success = "A pawn up. Taking first with the queen would have lost it to the knight.",
+            ),
+        )
+        lesson(
+            "removing-defender", INTERMEDIATE, "Removing the defender", "Take away the guard, then the prize",
+            study(
+                "2r2rk1/pp1b1ppp/1q2pn2/6B1/8/2N5/PPP2PPP/R2Q1RK1 w - - 0 1", "One guard",
+                "The bishop on d7 is attacked by White's queen and defended only by the knight on f6. Remove the knight, and the bishop has no one left to protect it.",
+                highlights = "d7 f6", arrows = "g5f6 d1d7",
+            ),
+            puzzle(
+                "2r2rk1/pp1b1ppp/1q2pn2/6B1/8/2N5/PPP2PPP/R2Q1RK1 w - - 0 1", "Capture the guard",
+                "Win a piece.",
+                solution = "Bxf6 gxf6 Qxd7", hint = "Which black piece defends d7?",
+                success = "Bishop for knight, then the bishop on d7 falls. Ask of every piece: what is it guarding?",
+            ),
+        )
+        lesson(
+            "double-attack", INTERMEDIATE, "The queen's double attack", "Check one thing, take another",
+            puzzle(
+                "r1b3k1/p3q1pp/8/8/8/8/PP3PPP/R2Q2K1 w - - 0 1", "Check and capture",
+                "The queen attacks in eight directions at once. Find a check that also hits something loose.",
+                solution = "Qd5+ Kh8 Qxa8", hint = "The diagonal from d5 reaches both g8 and a8.",
+                success = "Check on one diagonal, the rook on the other. The king's move comes first, then the rook falls.",
+            ),
+        )
+    }
+
+    val lessons: List<Lesson> = direct + forcing + material
 }

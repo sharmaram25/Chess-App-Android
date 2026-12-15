@@ -43,6 +43,19 @@ internal object FoundationsContent {
             ),
         )
         lesson(
+            "setup", BEGINNER, "Setting up the board", "Light on the right, queen on her colour",
+            study(
+                START, "Light square on the right",
+                "Turn the board so each player has a light square in the right-hand corner. Rooks go in the corners, then knights, then bishops.",
+                highlights = "h1 a8", arrows = "",
+            ),
+            study(
+                START, "Queen on her colour",
+                "The white queen stands on the light square d1, the black queen on the dark square d8, facing each other. The kings take the squares beside them, and the pawns fill the second and seventh ranks. White always moves first.",
+                highlights = "d1 d8 e1 e8",
+            ),
+        )
+        lesson(
             "values", BEGINNER, "What the pieces are worth", "Counting material before you trade",
             study(
                 START, "The point count",
@@ -54,6 +67,26 @@ internal object FoundationsContent {
                 "Your knight can capture something valuable. Count the points and take it.",
                 solution = "Nxd5", hint = "Rooks are worth five.",
                 success = "A rook for nothing. Always check what is undefended.",
+            ),
+        )
+        lesson(
+            "out-of-check", BEGINNER, "Getting out of check", "Move, block or capture",
+            study(
+                "4r1k1/8/8/1B6/8/8/8/4K3 w - - 0 1", "Three ways out",
+                "When your king is in check you must answer it at once, in one of three ways: move the king to a safe square, put a piece in the way, or capture the piece giving check.",
+                highlights = "e1", arrows = "e8e1",
+            ),
+            puzzle(
+                "4r1k1/8/8/1B6/8/8/8/4K3 w - - 0 1", "Capture the checker",
+                "The rook on e8 gives check. The best answer removes it.",
+                solution = "Bxe8", hint = "Your bishop's diagonal runs from b5 to e8.",
+                success = "The checking piece is gone, and you won a rook.",
+            ),
+            puzzle(
+                "4r1k1/8/8/8/8/8/3R4/4K3 w - - 0 1", "Block the line",
+                "No piece can capture the rook. Put one in its way instead.",
+                solution = "Re2", hint = "The rook can step across to the e-file.",
+                success = "Blocked. A defended blocker is the safest kind.",
             ),
         )
         lesson(
@@ -128,6 +161,60 @@ internal object FoundationsContent {
                 "Now and then a knight beats a queen. Promote to a knight with check, forking king and queen.",
                 solution = "d8=N+ Kd7 Nxb7", hint = "A knight on d8 attacks both e6 and b7.",
                 success = "A knight fork straight from promotion. Always consider every promotion piece.",
+            ),
+        )
+    } + group(LessonCategory.BASICS, "Reading the game") {
+        lesson(
+            "choosing-a-move", BEGINNER, "How to choose a move", "Four questions, every move",
+            study(
+                "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b KQkq - 2 5", "1. What does their move want?",
+                "White just played Nc3. Before anything else, ask what it does: it develops, guards e4 and d5, and gets ready to castle. Every move has a purpose; find it first.",
+                highlights = "c3", arrows = "c3d5 c3e4",
+            ),
+            study(
+                "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b KQkq - 2 5", "2. Checks, captures, threats",
+                "Next, list the forcing moves, for both sides. Can anything be taken? Is anything attacked? Here nothing hangs, so you are free to improve your position.",
+            ),
+            study(
+                "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b KQkq - 2 5", "3. Improve your worst piece",
+                "With nothing forcing, find your least useful piece and give it a better square. Here castling brings the king to safety and the rook toward the centre.",
+                highlights = "e8 h8", arrows = "e8g8",
+            ),
+            study(
+                "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b KQkq - 2 5", "4. Check before you let go",
+                "Last, look at your chosen move from your opponent's side: does it leave anything undefended, or open a line to your king? This one look saves more games than any opening.",
+            ),
+        )
+        lesson(
+            "notation", BEGINNER, "Reading chess notation", "How games are written down",
+            study(
+                START, "Every square has a name",
+                "Files run a to h from White's left, ranks 1 to 8 from White's side. A square is its file then its rank: the white king starts on e1, and e4 is the centre square in front of it.",
+                highlights = "e1 e4 a8 h1",
+            ),
+            line(
+                "Reading the moves",
+                "Each move names the piece and the square it goes to. Pawns are written with the square alone.",
+                "e4 {A pawn to e4: no letter for pawns.} e5 Nf3 {N is the knight, as K is the king. Q queen, R rook, B bishop.} Nc6 Bb5 a6 " +
+                    "Bxc6 {x means a capture: the bishop takes on c6.} dxc6 {A pawn capture names the file it came from.} O-O " +
+                    "{O-O is castling on the king's side, O-O-O on the queen's side. + marks a check and # a checkmate.}",
+            ),
+        )
+        lesson(
+            "draws", BEGINNER, "How games are drawn", "Five ways to share the point",
+            study(
+                "8/8/4k3/8/8/3NK3/8/8 w - - 0 1", "Not enough to mate",
+                "King and knight cannot force mate against a bare king, and neither can king and bishop. When neither side has enough material, the game is drawn at once.",
+                highlights = "d3",
+            ),
+            line(
+                "Threefold repetition",
+                "When the same position appears three times with the same player to move, the game is drawn.",
+                "Nf3 Nf6 Ng1 Ng8 {The starting position, for the second time.} Nf3 Nf6 Ng1 Ng8 {And a third time: drawn by repetition.}",
+            ),
+            study(
+                "8/8/3k4/8/8/2RK4/8/r7 w - - 0 1", "Fifty moves, and agreement",
+                "If fifty moves pass on each side with no capture and no pawn move, the game is drawn: no endless shuffling. Players may also simply agree a draw. And stalemate, a side with no legal move and not in check, is a draw too.",
             ),
         )
     }

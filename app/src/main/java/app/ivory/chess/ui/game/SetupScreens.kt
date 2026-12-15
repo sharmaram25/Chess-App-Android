@@ -124,6 +124,7 @@ fun FriendSetupScreen(
     onLegalMoves: () -> Unit,
     onStart: () -> Unit,
     onBack: () -> Unit,
+    onAutoFlip: () -> Unit = {},
 ) {
     val colors = Ivory.colors
     val theme = BoardThemes.byId(settings.boardThemeId)
@@ -174,6 +175,7 @@ fun FriendSetupScreen(
                 Spacer(Modifier.height(22.dp))
                 IvoryCard(Modifier.fillMaxWidth().entrance(2)) {
                     ToggleRow("Table mode", settings.tableMode, "Black's pieces face the far side of the table", onTableMode)
+                    ToggleRow("Turn the board each move", settings.autoFlip, "The player to move always sits at the bottom", onAutoFlip)
                     ToggleRow("Show legal moves", settings.showLegalMoves, "Dots and corner marks where a piece can go", onLegalMoves)
                 }
                 Spacer(Modifier.height(24.dp))

@@ -155,6 +155,34 @@ internal object Materials {
         broadSpec = 0.10f, broadShine = 14f, sharpSpec = 0.6f, sharpShine = 95f,
         rim = 0.55f, edge = 1f, warmShadow = false,
     )
+
+    /** Boxwood: the pale, close-grained wood of tournament sets, honey-yellow under satin wax. */
+    val Boxwood = Material(
+        albedo = 0xE3C189, grain = 0.15f, wrap = 0.2f,
+        broadSpec = 0.07f, broadShine = 10f, sharpSpec = 0.26f, sharpShine = 55f,
+        rim = 0.24f, edge = 0.66f, warmShadow = true,
+    )
+
+    /** Rosewood: deep red-brown with an open figure and a hand-rubbed oil finish. */
+    val Rosewood = Material(
+        albedo = 0x5E2C1D, grain = 0.34f, wrap = 0.14f,
+        broadSpec = 0.09f, broadShine = 12f, sharpSpec = 0.48f, sharpShine = 80f,
+        rim = 0.48f, edge = 1f, warmShadow = true,
+    )
+
+    /** Alabaster: cool white stone, light sinking a little way in, polished to a soft gleam. */
+    val Alabaster = Material(
+        albedo = 0xEEEBE4, grain = 0.03f, wrap = 0.42f,
+        broadSpec = 0.11f, broadShine = 16f, sharpSpec = 0.4f, sharpShine = 110f,
+        rim = 0.2f, edge = 0.6f, warmShadow = false,
+    )
+
+    /** Onyx: black stone, glassy where the light catches it. */
+    val Onyx = Material(
+        albedo = 0x1D2123, grain = 0.05f, wrap = 0.1f,
+        broadSpec = 0.13f, broadShine = 18f, sharpSpec = 0.78f, sharpShine = 140f,
+        rim = 0.6f, edge = 1f, warmShadow = false,
+    )
 }
 
 /**

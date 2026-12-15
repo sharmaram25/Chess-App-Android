@@ -38,7 +38,7 @@ private val Obsidian = Color(0xFF0B0D11)
 private val ObsidianLit = Color(0xFF262D39)
 
 /**
- * The Ivory mark: the sculpted ivory pawn on an obsidian disc inside a gold hairline ring. It is
+ * The Ivory mark: the sculpted ivory knight on an obsidian disc, warmly lit from behind. It is
  * the launcher icon in miniature, and stays dark in the light theme, as an icon would.
  */
 @Composable
@@ -50,10 +50,14 @@ fun IvoryMark(size: Dp, modifier: Modifier = Modifier) {
                 Brush.radialGradient(listOf(ObsidianLit, Obsidian), center = Offset(center.x, center.y - r * 0.3f), radius = r * 1.4f),
                 radius = r,
             )
-            drawCircle(BrandGold.copy(alpha = 0.7f), radius = r * 0.86f, style = Stroke(width = (r * 0.035f).coerceAtLeast(1f)))
+            // The warm light behind the piece, as in the icon.
+            drawCircle(
+                Brush.radialGradient(listOf(BrandGold.copy(alpha = 0.38f), Color.Transparent), center = Offset(center.x, center.y - r * 0.05f), radius = r * 0.85f),
+                radius = r,
+            )
         }
-        // The pawn stands in the ring the way it does in the icon.
-        PieceGlyph(Piece.of(Piece.WHITE, Piece.PAWN), Modifier.size(size * 0.56f).offset(y = -size * 0.01f), fit = true)
+        // The knight stands the way it does in the icon.
+        PieceGlyph(Piece.of(Piece.WHITE, Piece.KNIGHT), Modifier.size(size * 0.62f).offset(y = -size * 0.01f), fit = true, set = app.ivory.chess.ui.board.sculpt.PieceSet.IVORY)
     }
 }
 

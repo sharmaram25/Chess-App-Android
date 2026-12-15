@@ -12,6 +12,12 @@ import app.ivory.chess.domain.analysis.GameAnalysis
 import app.ivory.chess.domain.analysis.GameAnalyzer
 import app.ivory.chess.domain.analysis.MoveQuality
 import app.ivory.chess.domain.analysis.MoveReview
+import app.ivory.chess.domain.insight.GameInsights
+import app.ivory.chess.domain.engine.Position
+import app.ivory.chess.domain.learn.LessonLibrary
+import app.ivory.chess.domain.profile.GameOutcome
+import app.ivory.chess.domain.profile.GameRecord
+import app.ivory.chess.domain.profile.ProfileUpdate
 import app.ivory.chess.data.GameMode
 import app.ivory.chess.data.SavedGame
 import app.ivory.chess.data.Settings
@@ -32,6 +38,8 @@ import app.ivory.chess.ui.board.BoardPiece
 import app.ivory.chess.ui.board.BoardState
 import app.ivory.chess.ui.board.CaptureFx
 import app.ivory.chess.ui.board.PieceTracker
+import app.ivory.chess.ui.board.PieceMotion
+import app.ivory.chess.ui.board.PieceShake
 import app.ivory.chess.ui.board.PromotionRequest
 import app.ivory.chess.ui.board.SquareBadge
 import app.ivory.chess.ui.board.TurnEdge
@@ -67,6 +75,8 @@ data class GameConfig(
     val difficulty: Difficulty,
     val side: SideChoice,
     val tableMode: Boolean,
+    /** Where the game begins; anything but the standard start makes it a practice game. */
+    val startFen: String = Position.START_FEN,
 )
 
 @Immutable
@@ -135,6 +145,8 @@ data class ReviewMoment(
     /** White's winning chances, 0..1. */
     val whiteWin: Float,
     val bestSan: String?,
+    /** A highlight of the game at this move ("Knight fork", "Missed back-rank mate"), if any. */
+    val highlight: String? = null,
 )
 
 @Immutable
@@ -166,6 +178,10 @@ data class GameUiState(
     val subtitle: String = "",
     val review: ReviewUi? = null,
     val moment: ReviewMoment? = null,
+    /** What the game showed about the player: opening, highlights, rating, achievements. */
+    val insight: InsightUi? = null,
+    /** A game reopened from the archive: reviewed, never played on. */
+    val archived: Boolean = false,
 ) {
     val isReviewing: Boolean get() = viewPly != livePly
     val inProgress: Boolean get() = phase == Phase.PLAYING
@@ -217,8 +233,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     private var difficulty = Difficulty.TACTICAL
     private var humanColor: Int? = null
     private var tableMode = false
+    private var startFen = Position.START_FEN
+
+    /** Played out from a lesson position: no opening book, no rating, no record. */
+    private val practice: Boolean get() = startFen != Position.START_FEN
     private var selected: Int? = null
     private var promotion: PromotionRequest? = null
+    private var shake: PieceShake? = null
+    private var flipJob: Job? = null
+
+    /** When the last move's piece touched down, after it was played (ms). */
+    private var lastLanding = 0
     private var captureFx: CaptureFx? = null
     private var fxCounter = 0L
     private var viewPly: Int? = null
@@ -243,6 +268,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     private var analysisFor: List<String>? = null
     private var partialEvals: Map<Int, Eval> = emptyMap()
     private var analysisJob: Job? = null
+
+    // What the finished game showed, and what it did to the player's profile.
+    private val profileStore = app.profile
+    private var insight: InsightUi? = null
+    private var insightFor: List<String>? = null
 
     private val _state = MutableStateFlow(GameUiState())
     val state: StateFlow<GameUiState> = _state.asStateFlow()
@@ -307,7 +337,74 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
                 analysis = result
                 if (result == null) analysisFor = null
                 publish()
+                readGame(uci, result)
             }
+        }
+    }
+
+    /**
+     * Reads the finished game (opening, tactics, missed and half-played ideas) and adds it to the
+     * player's profile: rating, archive, streak and achievements. Each game is counted once.
+     */
+    private fun readGame(uci: List<String>, reviewed: GameAnalysis?) {
+        val result = game.result ?: return
+        if (phase != Phase.FINISHED || insightFor == uci) return
+        insightFor = uci
+        val moves = game.history.map { it.move }
+        val startFen = game.startFen
+        val human = humanColor
+        val vsBot = mode == GameMode.BOT && human != null
+        val tier = difficulty
+        val id = startedAtMs.takeIf { it > 0 } ?: uci.hashCode().toLong()
+        viewModelScope.launch {
+            val read = withContext(Dispatchers.Default) {
+                runCatching { GameInsights.analyse(startFen, moves, result, reviewed) }.getOrNull()
+            } ?: return@launch
+            if (insightFor != uci) return@launch
+            val playerColor = if (vsBot) human!! else Piece.WHITE
+            val outcomeChar = when {
+                result.winner == null -> 'D'
+                vsBot -> if (result.winner == human) 'W' else 'L'
+                else -> if (result.winner == Piece.WHITE) 'W' else 'B'
+            }
+            val record = GameRecord(
+                id = id,
+                vsBot = vsBot,
+                difficulty = if (vsBot) tier else null,
+                playerColor = if (vsBot) human!! else -1,
+                outcome = outcomeChar,
+                reason = result.reason.name,
+                uci = uci,
+                accuracy = reviewed?.accuracy(playerColor)?.toFloat(),
+                opponentAccuracy = reviewed?.accuracy(playerColor xor 1)?.toFloat(),
+                openingName = read.opening?.name,
+                openingLessonId = read.opening?.lessonIds?.firstOrNull(),
+                startFen = startFen.takeIf { it != Position.START_FEN },
+                practice = startFen != Position.START_FEN,
+            )
+            val minWin = reviewed?.evals?.minOfOrNull { e -> if (playerColor == Piece.WHITE) e.whiteWinPercent else 100 - e.whiteWinPercent }
+            val mistakes = reviewed?.moves?.count { it.color == playerColor && (it.quality == MoveQuality.MISTAKE || it.quality == MoveQuality.BLUNDER) }
+            val completed = settings.completedLessons
+            var outcome: GameOutcome? = null
+            profileStore.update { p ->
+                val (next, o) = ProfileUpdate.afterGame(
+                    p, record, read, completed, LessonLibrary.lessons.size,
+                    if (vsBot) minWin else null, if (vsBot) mistakes else null, System.currentTimeMillis(), profileStore.today(),
+                )
+                outcome = o
+                next
+            }
+            val profile = profileStore.profile.value
+            insight = InsightPresenter.present(
+                read,
+                playerColor = if (vsBot) human else null,
+                opponentName = tier.label,
+                completed = completed,
+                outcome = outcome,
+                rating = if (vsBot) profile.rating else null,
+                provisional = profile.provisional,
+            )
+            publish()
         }
     }
 
@@ -318,56 +415,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     private fun reviewUi(): ReviewUi? {
         if (phase != Phase.FINISHED || game.plyCount == 0 || analysisFor == null) return null
-        val n = game.plyCount
-        val done = analysis
-        if (done != null) {
-            val bottomColor = if (whiteAtBottom) Piece.WHITE else Piece.BLACK
-            return ReviewUi(
-                whiteWin = done.evals.map { (it.whiteWinPercent / 100.0).toFloat() },
-                qualities = done.moves.map { it.quality },
-                progress = 1f,
-                ready = true,
-                sides = listOf(bottomColor, bottomColor xor 1).map { color -> sideReview(done, color) },
-            )
-        }
-        val partial = partialEvals
-        return ReviewUi(
-            whiteWin = (0..n).map { ply -> partial[ply]?.let { (it.whiteWinPercent / 100.0).toFloat() } },
-            qualities = emptyList(),
-            progress = partial.size / (n + 1f),
-            ready = false,
-            sides = emptyList(),
-        )
-    }
-
-    private fun sideReview(a: GameAnalysis, color: Int): SideReview {
-        val isBot = mode == GameMode.BOT && color != humanColor
-        return SideReview(
-            name = when {
+        val bottomColor = if (whiteAtBottom) Piece.WHITE else Piece.BLACK
+        return ReviewBuilder.review(analysis, partialEvals, game.plyCount, bottomColor) { color ->
+            val isBot = mode == GameMode.BOT && color != humanColor
+            val name = when {
                 mode == GameMode.PASS_AND_PLAY -> Piece.colorName(color)
                 isBot -> difficulty.label
                 else -> "You"
-            },
-            color = color,
-            avatarType = if (isBot) difficulty.pieceType else Piece.KING,
-            accuracy = (a.accuracy(color) ?: 0.0).toFloat(),
-            best = a.count(color, MoveQuality.BEST),
-            inaccuracies = a.count(color, MoveQuality.INACCURACY),
-            mistakes = a.count(color, MoveQuality.MISTAKE),
-            blunders = a.count(color, MoveQuality.BLUNDER),
-        )
+            }
+            name to if (isBot) difficulty.pieceType else Piece.KING
+        }
     }
 
     private fun momentAt(ply: Int): Pair<ReviewMoment, MoveReview?>? {
         val a = analysis ?: return null
-        if (phase != Phase.FINISHED || ply > a.moves.size) return null
-        val eval = a.evals[ply]
-        val win = (eval.whiteWinPercent / 100.0).toFloat()
-        if (ply == 0) return ReviewMoment(0, null, Piece.WHITE, null, eval.format(), win, null) to null
-        val m = a.moves[ply - 1]
-        val number = (ply + 1) / 2
-        val label = if (m.color == Piece.WHITE) "$number. ${m.san}" else "$number… ${m.san}"
-        return ReviewMoment(ply, label, m.color, m.quality, eval.format(), win, m.bestSan) to m
+        if (phase != Phase.FINISHED) return null
+        return ReviewBuilder.moment(a, ply, insight?.moments?.firstOrNull { it.ply == ply })
     }
 
     // ============================================================================================
@@ -379,6 +442,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         mode = config.mode
         difficulty = config.difficulty
         tableMode = config.tableMode
+        startFen = config.startFen
         humanColor = if (config.mode == GameMode.BOT) {
             when (config.side) {
                 SideChoice.WHITE -> Piece.WHITE
@@ -394,8 +458,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     override fun rematch() {
         cancelJobs()
-        // Swap colours against the bot, like a real rematch.
-        humanColor = humanColor?.xor(1)
+        // Swap colours against the bot, like a real rematch; a practice position is replayed as it was.
+        if (!practice) humanColor = humanColor?.xor(1)
         if (humanColor != null) whiteAtBottom = humanColor == Piece.WHITE
         beginFreshGame()
     }
@@ -405,7 +469,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         analysis = null
         analysisFor = null
         partialEvals = emptyMap()
-        game = ChessGame()
+        insight = null
+        insightFor = null
+        game = runCatching { ChessGame(startFen) }.getOrElse {
+            startFen = Position.START_FEN
+            ChessGame()
+        }
         pieces = tracker.fresh(game.board())
         phase = Phase.PLAYING
         resetTransient()
@@ -466,6 +535,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     private fun resetTransient() {
         selected = null
+        shake = null
         promotion = null
         captureFx = null
         viewPly = null
@@ -523,8 +593,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
             return
         }
         if (legalTargets(from).contains(to)) {
-            attemptMove(from, to)
+            attemptMove(from, to, dropped = true)
         } else {
+            // Back to its square, with a shake of the head.
+            shake = PieceShake(from, ++fxCounter)
             emit(Feedback.ILLEGAL)
             publish()
         }
@@ -550,27 +622,40 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     private fun select(square: Int?) {
         selected = square
+        shake = null
         if (square != null) {
             hintArrow = null
+            // A piece with nowhere to go (pinned, or the king is in check) shakes its head.
+            if (legalTargets(square).isEmpty()) shake = PieceShake(square, ++fxCounter)
             emit(Feedback.SELECT)
         }
         publish()
     }
 
+    /** The player's piece pace: flights, and the moments their sounds land, scale with it. */
+    private val pace: Float get() = settings.piecePace.pace
+
+    /** When the piece moved from [from] to [to] touches down; at once if it was dropped there. */
+    private fun landing(from: Int, to: Int, dropped: Boolean): Int =
+        if (dropped) 0 else PieceMotion.landingMs(from, to, pace)
+
     private fun legalTargets(from: Int): Set<Int> = game.legalMovesFrom(from).map { it.to }.toSet()
 
-    private fun attemptMove(from: Int, to: Int) {
+    private fun attemptMove(from: Int, to: Int, dropped: Boolean = false) {
         val candidates = game.legalMoves().filter { it.from == from && it.to == to }
         when {
             candidates.isEmpty() -> {
+                shake = PieceShake(from, ++fxCounter)
                 emit(Feedback.ILLEGAL)
                 publish()
             }
+            candidates.size > 1 && app.settings.settings.value.autoQueen ->
+                playMove(candidates.firstOrNull { it.promotion == Piece.QUEEN } ?: candidates.first(), dropped = dropped)
             candidates.size > 1 -> {
                 promotion = PromotionRequest(from, to, Piece.color(game.pieceAt(from)))
                 publish()
             }
-            else -> playMove(candidates.first())
+            else -> playMove(candidates.first(), dropped = dropped)
         }
     }
 
@@ -589,7 +674,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     // ============================================================================================
 
     /** Plays [move]. The bot's moves are heard, not felt: only the player's own hand vibrates. */
-    private fun playMove(move: Move, byBot: Boolean = false) {
+    private fun playMove(move: Move, byBot: Boolean = false, dropped: Boolean = false) {
         val record = game.play(move)
         pieces = tracker.update(pieces, game.board(), PieceTracker.forwardHints(move))
         if (record.captured != Piece.NONE) {
@@ -604,7 +689,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         promotion = null
         hintArrow = null
         viewPly = null
-        emit(feedbackFor(record), haptic = !byBot)
+        shake = null
+        // Heard (and felt) as the piece touches down, not as it sets off.
+        lastLanding = landing(move.from, move.to, dropped)
+        emit(feedbackFor(record), haptic = !byBot, delayMs = lastLanding)
         persist()
         if (game.result != null) {
             onGameOver()
@@ -612,6 +700,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         }
         publish()
         if (isBotTurn()) startBot()
+        turnTowardMover()
+    }
+
+    /** Pass & play with the board turning: once the piece is down, the next player's side comes round. */
+    private fun turnTowardMover() {
+        if (mode != GameMode.PASS_AND_PLAY || tableMode || !settings.autoFlip) return
+        flipJob?.cancel()
+        flipJob = viewModelScope.launch {
+            delay(lastLanding + 380L)
+            val bottom = game.sideToMove == Piece.WHITE
+            if (phase == Phase.PLAYING && viewPly == null && whiteAtBottom != bottom) {
+                whiteAtBottom = bottom
+                persist()
+                publish()
+            }
+        }
     }
 
     private fun feedbackFor(record: MoveRecord): Feedback = when {
@@ -626,7 +730,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         botJob?.cancel()
         val color = game.sideToMove
         val position = game.positionCopy()
-        val history = game.history.map { it.move.uci() }
+        // The opening book only knows games from the standard start.
+        val history = if (practice) null else game.history.map { it.move.uci() }
         val tier = difficulty
         val turnStarted = System.nanoTime()
         botThinking = true
@@ -656,7 +761,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         botThinking = false
         summary = buildSummary()
         recordResultOnce()
-        emit(Feedback.GAME_END)
+        emit(Feedback.GAME_END, delayMs = lastLanding + 260)
         persist()
         startAnalysis()
         publish()
@@ -671,7 +776,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     private fun recordResultOnce() {
         val result = game.result ?: return
         val human = humanColor ?: return
-        if (mode != GameMode.BOT || recorded) return
+        if (mode != GameMode.BOT || recorded || practice) return
         recorded = true
         settingsStore.recordResult(difficulty, result.winner?.let { it == human })
     }
@@ -716,6 +821,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         stopAnalysis()
         publish()
         if (isBotTurn()) startBot()
+        lastLanding = 0
+        turnTowardMover()
     }
 
     private fun canUndo(): Boolean {
@@ -741,12 +848,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         if (target == current) return
         // Stepping forward one move sounds like the move itself; any other jump is a light tick.
         val step = if (target == current + 1) feedbackFor(game.history[current]) else Feedback.TICK
+        val stepped = when (target) {
+            current + 1 -> game.history[current].move
+            current - 1 -> game.history[target].move
+            else -> null
+        }
         if (target == game.plyCount) {
             exitReview()
         } else {
             showReviewBoard(target, current)
         }
-        emit(step, haptic = step == Feedback.TICK)
+        emit(step, haptic = step == Feedback.TICK, delayMs = stepped?.let { landing(it.from, it.to, dropped = false) } ?: 0)
     }
 
     override fun exitReview() {
@@ -836,6 +948,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
             movableColor = movableColor(),
             promotion = promotion,
             captureFx = captureFx,
+            shake = shake,
             toppledKing = if (mated) game.kingSquare(game.sideToMove) else null,
             arrows = listOfNotNull(
                 hintArrow,
@@ -906,9 +1019,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
             result = result,
             summary = summary,
             showSummary = showSummary && summary != null,
-            title = if (mode == GameMode.BOT) "vs ${difficulty.label}" else "Pass & Play",
+            title = when {
+                mode != GameMode.BOT -> "Pass & Play"
+                practice -> "Practice vs ${difficulty.label}"
+                else -> "vs ${difficulty.label}"
+            },
             review = review,
             moment = moment?.first,
+            insight = insight.takeIf { phase == Phase.FINISHED },
             subtitle = when {
                 phase == Phase.FINISHED && reviewing -> "Game review · move ${(shownPly + 1) / 2}"
                 phase == Phase.FINISHED -> summary?.subtitle.orEmpty()
@@ -955,8 +1073,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         )
     }
 
-    private fun emit(f: Feedback, haptic: Boolean = true) {
-        _feedback.tryEmit(Cue(f, haptic))
+    private fun emit(f: Feedback, haptic: Boolean = true, delayMs: Int = 0) {
+        _feedback.tryEmit(Cue(f, haptic, delayMs))
     }
 
     // ============================================================================================
@@ -976,6 +1094,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
                 startedAt = startedAtMs,
                 recorded = recorded,
                 whiteAtBottom = whiteAtBottom,
+                startFen = startFen.takeIf { practice },
             ),
         )
     }
@@ -983,7 +1102,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     private fun restore() {
         val saved = gameStore.load() ?: return
         try {
-            val g = ChessGame()
+            val g = ChessGame(saved.startFen ?: Position.START_FEN)
             saved.uciMoves.forEach { g.playUci(it) }
             if (saved.resigned >= 0) g.resign(saved.resigned)
             game = g
@@ -995,6 +1114,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
             startedAtMs = saved.startedAt
             recorded = saved.recorded
             whiteAtBottom = saved.whiteAtBottom
+            startFen = saved.startFen ?: Position.START_FEN
             phase = if (game.result != null) Phase.FINISHED else Phase.PLAYING
             if (phase == Phase.FINISHED) summary = buildSummary()
         } catch (e: RuntimeException) {

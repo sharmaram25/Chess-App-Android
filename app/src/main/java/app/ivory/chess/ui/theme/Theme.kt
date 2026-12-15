@@ -132,7 +132,22 @@ object BoardThemes {
         coordinateOnLight = Color(0xFF5A606B), coordinateOnDark = Color(0xFFCDD0D6),
     )
 
-    val all = listOf(Ivory, Walnut, Sage, Marble)
+    val Mahogany = BoardTheme(
+        id = "mahogany", name = "Mahogany",
+        light = Color(0xFFEBCDA6), dark = Color(0xFF94523A),
+        frame = Color(0xFF2B140D), frameEdge = Color(0xFF4A271B), material = SurfaceMaterial.WOOD,
+        lastMove = Color(0x70F0C860), selection = Color(0x88F5D07A), hint = Color(0x402A120A),
+        coordinateOnLight = Color(0xFF94523A), coordinateOnDark = Color(0xFFEBCDA6),
+    )
+    val Travertine = BoardTheme(
+        id = "travertine", name = "Travertine",
+        light = Color(0xFFEDE3D2), dark = Color(0xFFA8917A),
+        frame = Color(0xFF2A241E), frameEdge = Color(0xFF433A31), material = SurfaceMaterial.MARBLE,
+        lastMove = Color(0x66E7C064), selection = Color(0x80EFCF80), hint = Color(0x3A241B12),
+        coordinateOnLight = Color(0xFFA8917A), coordinateOnDark = Color(0xFFEDE3D2),
+    )
+
+    val all = listOf(Ivory, Walnut, Marble, Sage, Mahogany, Travertine)
 
     fun byId(id: String?): BoardTheme = all.firstOrNull { it.id == id } ?: Ivory
 }
@@ -141,6 +156,9 @@ val LocalIvoryColors = staticCompositionLocalOf { ObsidianColors }
 
 /** False when the system "remove animations" setting is on: decorative entrances are skipped. */
 val LocalMotionEnabled = staticCompositionLocalOf { true }
+
+/** The player's piece pace: a multiplier on flight times (see PieceMotion). */
+val LocalPiecePace = staticCompositionLocalOf { 1f }
 
 /** Mirrors the user's haptics setting for UI-level touch feedback. */
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
