@@ -230,7 +230,8 @@ closed, synthesised sound effects, and respect for the system's reduced-motion s
   under your finger, so the previous page is already in view before you let go
 - **Scales with you**: cards grow with the system font size instead of clipping
 - **TalkBack**: every square announces its name, piece and state (selected, legal move, last
-  move, check, review verdict) and can be activated to play
+  move, check, review verdict) and can be activated to play, and the computer's replies are spoken
+  as they are made ("knight takes f6, check")
 - **Brand and type**: the mark is the sculpted ivory knight on a corner of the board, lit warmly
   from behind (it is also the launcher icon and splash, and themed icons get its silhouette). Titles are set in Cormorant Garamond, everything else in Inter with tabular
   figures; both are bundled under the SIL Open Font License
@@ -289,7 +290,8 @@ softness and the absence of a hard click, with WAV previews written to
 sheet in `app/build/pieces-preview`), insight tests (opening recognition through transpositions,
 forks played, unfinished, a move late and in the wrong order, missed mates), profile tests
 (rating, idempotent recording, practice games, the coach, and storage that tolerates future
-versions), an engine check of every puzzle answer, and screenshot tests for every page,
+versions), finished-game tests that drive the real view models over in-memory storage (a rematch
+before the review is done, take-backs, reopening the app, switching between archived games), an engine check of every puzzle answer, and screenshot tests for every page,
 including the tour and large system fonts.
 
 The launcher icon is rendered by the same sculptor: `BrandAssetsTest` writes the foreground and

@@ -1,6 +1,9 @@
 package app.ivory.chess.domain.profile
 
+import app.ivory.chess.domain.analysis.GameAnalysis
+import app.ivory.chess.domain.analysis.MoveQuality
 import app.ivory.chess.domain.bot.Difficulty
+import app.ivory.chess.domain.engine.Piece
 import app.ivory.chess.domain.insight.Execution
 import app.ivory.chess.domain.insight.GameInsight
 import app.ivory.chess.domain.insight.Motif
@@ -40,7 +43,10 @@ data class GameRecord(
     val startFen: String? = null,
     /** Played out from a lesson position: kept and read, but not rated. */
     val practice: Boolean = false,
-)
+) {
+    /** The player's rating before this game, or null if it was not rated. */
+    val ratingBefore: Int? get() = if (ratingAfter != null && ratingDelta != null) ratingAfter - ratingDelta else null
+}
 
 data class Profile(
     val rating: Int = Rating.START,
@@ -243,7 +249,9 @@ data class GameOutcome(
 object ProfileUpdate {
 
     /**
-     * Adds a finished game: rating (against a bot), archive, streak and achievements.
+     * Adds a finished game: rating (against a bot), archive, streak and achievements. The app
+     * calls this the moment a game ends, before the engine has reviewed it, so no result depends
+     * on the player waiting; [afterReview] fills in the rest.
      * [record] carries everything but the rating fields; [playerColor] is null in pass and play,
      * when every idea on the board counts as the player's.
      */
@@ -259,10 +267,11 @@ object ProfileUpdate {
         day: Long,
     ): Pair<Profile, GameOutcome> {
         // Already recorded (e.g. the app was closed and reopened on the result): change nothing.
-        if (profile.games.any { it.id == record.id }) return profile to GameOutcome(null, null, emptyList(), false)
-        val mine = insight.moments.filter { record.playerColor < 0 || it.color == record.playerColor }
-        val achieved = mine.filter { it.achieved }.map { it.motif.name }
-        val missed = mine.filter { it.execution == Execution.MISSED || it.execution == Execution.UNFINISHED }.map { it.motif.name }
+        profile.games.firstOrNull { it.id == record.id }?.let { known ->
+            // Taken back and finished another way, the game keeps the result it was first given.
+            val same = known.uci == record.uci
+            return profile to GameOutcome(known.ratingBefore.takeIf { same }, known.ratingAfter.takeIf { same }, emptyList(), false)
+        }
 
         var rating = profile.rating
         var rated = profile.ratedGames
@@ -276,7 +285,7 @@ object ProfileUpdate {
             rated++
             history = (history + rating).takeLast(120)
         }
-        val stored = record.copy(achieved = achieved, missed = missed, ratingAfter = if (delta != null) rating else null, ratingDelta = delta)
+        val stored = record.reading(insight).copy(ratingAfter = if (delta != null) rating else null, ratingDelta = delta)
         val studied = insight.opening?.lessonIds?.any { it in completed } == true
         var next = profile.copy(
             rating = rating,
@@ -286,11 +295,59 @@ object ProfileUpdate {
             games = (listOf(stored) + profile.games).take(MAX_GAMES),
         )
         next = touch(next, day)
-        val before = next.achievements.keys
         next = award(next, now, completed, lessonCount, stored, studied, minPlayerWin, mistakes)
-        val unlocked = next.achievements.keys.filterNot { it in before }.mapNotNull { id -> Achievement.entries.firstOrNull { it.name == id } }
-        return next to GameOutcome(if (delta != null) profile.rating else null, if (delta != null) rating else null, unlocked, studied)
+        return next to GameOutcome(stored.ratingBefore, stored.ratingAfter, unlocked(profile, next), studied)
     }
+
+    /**
+     * Adds what the engine's review found to a game [afterGame] already recorded: accuracy, the
+     * opening, tactics played and missed, and the achievements they earn. The result itself is
+     * never counted again. A game that is not in the archive, was finished differently, or has
+     * been reviewed before is left as it is.
+     */
+    fun afterReview(
+        profile: Profile,
+        id: Long,
+        uci: List<String>,
+        insight: GameInsight,
+        review: GameAnalysis?,
+        completed: Set<String>,
+        lessonCount: Int,
+        now: Long,
+    ): Pair<Profile, GameOutcome> {
+        val index = profile.games.indexOfFirst { it.id == id }
+        val known = profile.games.getOrNull(index)
+        if (known == null || known.uci != uci) return profile to GameOutcome(null, null, emptyList(), false)
+        val studied = insight.opening?.lessonIds?.any { it in completed } == true
+        if (known.accuracy != null) return profile to GameOutcome(known.ratingBefore, known.ratingAfter, emptyList(), studied)
+
+        val player = if (known.vsBot) known.playerColor else Piece.WHITE
+        val stored = known.reading(insight).copy(
+            accuracy = review?.accuracy(player)?.toFloat(),
+            opponentAccuracy = review?.accuracy(player xor 1)?.toFloat(),
+            openingName = insight.opening?.name ?: known.openingName,
+            openingLessonId = insight.opening?.lessonIds?.firstOrNull() ?: known.openingLessonId,
+        )
+        val minWin = review?.takeIf { known.vsBot }?.evals
+            ?.minOfOrNull { if (player == Piece.WHITE) it.whiteWinPercent else 100 - it.whiteWinPercent }
+        val mistakes = review?.takeIf { known.vsBot }?.moves
+            ?.count { it.color == player && (it.quality == MoveQuality.MISTAKE || it.quality == MoveQuality.BLUNDER) }
+        val updated = profile.copy(games = profile.games.toMutableList().also { it[index] = stored })
+        val next = award(updated, now, completed, lessonCount, stored, studied, minWin, mistakes)
+        return next to GameOutcome(stored.ratingBefore, stored.ratingAfter, unlocked(profile, next), studied)
+    }
+
+    /** The record with the player's own ideas from [insight]: those carried out and those missed. */
+    private fun GameRecord.reading(insight: GameInsight): GameRecord {
+        val mine = insight.moments.filter { playerColor < 0 || it.color == playerColor }
+        return copy(
+            achieved = mine.filter { it.achieved }.map { it.motif.name },
+            missed = mine.filter { it.execution == Execution.MISSED || it.execution == Execution.UNFINISHED }.map { it.motif.name },
+        )
+    }
+
+    private fun unlocked(before: Profile, after: Profile): List<Achievement> =
+        (after.achievements.keys - before.achievements.keys).mapNotNull { id -> Achievement.entries.firstOrNull { it.name == id } }
 
     /** Records activity on [day], extending or restarting the streak. */
     fun touch(profile: Profile, day: Long): Profile {
@@ -305,9 +362,8 @@ object ProfileUpdate {
     /** Learning counts too: a finished lesson extends the streak and may earn an achievement. */
     fun afterLesson(profile: Profile, completed: Set<String>, lessonCount: Int, now: Long, day: Long): Pair<Profile, List<Achievement>> {
         val touched = touch(profile, day)
-        val before = touched.achievements.keys
         val next = award(touched, now, completed, lessonCount, null, false, null, null)
-        return next to next.achievements.keys.filterNot { it in before }.mapNotNull { id -> Achievement.entries.firstOrNull { it.name == id } }
+        return next to unlocked(profile, next)
     }
 
     private fun award(

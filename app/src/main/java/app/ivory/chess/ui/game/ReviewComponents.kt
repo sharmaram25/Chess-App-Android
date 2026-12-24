@@ -65,6 +65,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ivory.chess.domain.analysis.MoveQuality
@@ -282,7 +283,7 @@ fun CoachLine(review: ReviewUi?, moment: ReviewMoment?, modifier: Modifier = Mod
     Row(
         modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(coachLineHeight())
             .clip(RoundedCornerShape(16.dp))
             .background(colors.surface)
             .border(1.dp, colors.hairline, RoundedCornerShape(16.dp))
@@ -405,6 +406,9 @@ fun ReviewPanel(state: GameUiState, onScrub: (Int) -> Unit, modifier: Modifier =
 }
 
 val ReviewGraphHeight = 40.dp
+
+@Composable
+fun coachLineHeight(): Dp = 52.dp + twoLineGrowth()
 
 /** The result card's review: graph, then one report card per side. Tapping opens the review. */
 @Composable

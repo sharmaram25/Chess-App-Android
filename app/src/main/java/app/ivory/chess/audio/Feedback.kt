@@ -9,6 +9,12 @@ import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -52,6 +58,19 @@ suspend fun FeedbackPlayer.playAll(cues: Flow<Cue>, view: View) = coroutineScope
                 play(cue, view)
             }
         }
+    }
+}
+
+/**
+ * Plays a page's [cues] for as long as the page is in view. In the background the game may go on
+ * (the computer still finishes its move), but silently: what was missed is not played later.
+ */
+@Composable
+fun PlayCues(player: FeedbackPlayer, cues: Flow<Cue>) {
+    val view = LocalView.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(player, cues, view, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { player.playAll(cues, view) }
     }
 }
 

@@ -58,6 +58,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ivory.chess.domain.engine.Piece
@@ -272,6 +274,7 @@ private fun TrackCard(category: LessonCategory, done: Int, total: Int, selected:
             .background(if (selected) colors.surfaceRaised else colors.surface)
             .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(22.dp))
             .pressable(pressedScale = 0.96f, role = Role.Tab, onClick = onClick)
+            .semantics { this.selected = selected }
             .padding(12.dp),
     ) {
         Box(
@@ -410,6 +413,7 @@ private fun FilterChip(label: String, dot: Color?, selected: Boolean, onClick: (
             .background(bg)
             .border(1.dp, if (selected) Color.Transparent else colors.hairline, RoundedCornerShape(50))
             .pressable(pressedScale = 0.95f, role = Role.Tab, onClick = onClick)
+            .semantics { this.selected = selected }
             .padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

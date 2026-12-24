@@ -201,7 +201,7 @@ fun ChessBoard(
                 .graphicsLayer { rotationZ = rotation.value }
                 .pointerInput(squarePx, screenUp) {
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown()
                         val st = currentState
                         val from = squareAt(down.position, squarePx)
                         val pieceHere = from?.let { sq -> st.pieces.firstOrNull { it.square == sq } }
@@ -215,34 +215,48 @@ fun ChessBoard(
                         var dragging = false
                         var hovered: Int? = from
                         val slop = viewConfiguration.touchSlop * 0.6f
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
+                        // Turning or resizing the board mid-drag ends this gesture where it stands;
+                        // whatever happens, a piece is never left hanging in the air.
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    if (change.isConsumed) {
+                                        // Not let go but taken away, e.g. by the system's back gesture
+                                        // at the edge of the board: that is no move. Put the piece back.
+                                        if (dragging) {
+                                            drag.release(squarePx, screenUp)
+                                            dropCallback(from!!, null)
+                                        }
+                                        break
+                                    }
+                                    if (dragging) {
+                                        drag.release(squarePx, screenUp)
+                                        dropCallback(from!!, squareAt(change.position, squarePx))
+                                    } else if (from != null && !selectedOnDown) {
+                                        tapCallback(from)
+                                    }
+                                    change.consume()
+                                    break
+                                }
+                                if (!dragging && movable && (change.position - down.position).getDistance() > slop) {
+                                    dragging = true
+                                    drag.start(pieceHere!!.id, from!!, change.position)
+                                }
                                 if (dragging) {
-                                    drag.release(squarePx, screenUp)
-                                    dropCallback(from!!, squareAt(change.position, squarePx))
-                                } else if (from != null && !selectedOnDown) {
-                                    tapCallback(from)
+                                    drag.position = change.position
+                                    val over = squareAt(change.position, squarePx)
+                                    if (over != hovered) {
+                                        hovered = over
+                                        hoverCallback(over)
+                                    }
+                                    change.consume()
                                 }
-                                change.consume()
-                                break
                             }
-                            if (!dragging && movable && (change.position - down.position).getDistance() > slop) {
-                                dragging = true
-                                drag.start(pieceHere!!.id, from!!, change.position)
-                            }
-                            if (dragging) {
-                                drag.position = change.position
-                                val over = squareAt(change.position, squarePx)
-                                if (over != hovered) {
-                                    hovered = over
-                                    hoverCallback(over)
-                                }
-                                change.consume()
-                            }
+                        } finally {
+                            if (dragging && drag.pieceId != null) drag.cancel()
                         }
-                        if (drag.pieceId != null && dragging) drag.cancel()
                     }
                 },
         ) {

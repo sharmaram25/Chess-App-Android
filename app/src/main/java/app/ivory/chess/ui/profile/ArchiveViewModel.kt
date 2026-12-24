@@ -1,11 +1,10 @@
 package app.ivory.chess.ui.profile
 
-import app.ivory.chess.audio.playAll
+import app.ivory.chess.audio.PlayCues
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -22,7 +21,6 @@ import app.ivory.chess.domain.engine.EndReason
 import app.ivory.chess.domain.engine.Piece
 import app.ivory.chess.domain.engine.Position
 import app.ivory.chess.domain.insight.GameInsights
-import app.ivory.chess.domain.profile.GameOutcome
 import app.ivory.chess.domain.profile.GameRecord
 import app.ivory.chess.ui.board.ArrowKind
 import app.ivory.chess.ui.board.BoardArrow
@@ -38,6 +36,11 @@ import app.ivory.chess.ui.game.GameSummary
 import app.ivory.chess.ui.game.GameUiState
 import app.ivory.chess.ui.game.InsightPresenter
 import app.ivory.chess.ui.game.InsightUi
+import app.ivory.chess.ui.game.feedbackFor
+import app.ivory.chess.ui.game.reviewOrNull
+import app.ivory.chess.ui.board.PieceMotion
+import app.ivory.chess.ui.components.IvoryBackground
+import kotlinx.coroutines.Job
 import app.ivory.chess.ui.game.Outcome
 import app.ivory.chess.ui.game.Phase
 import app.ivory.chess.ui.game.PlayerInfo
@@ -73,6 +76,7 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
     private var partial: Map<Int, Eval> = emptyMap()
     private var insight: InsightUi? = null
     private var showSummary = false
+    private var analysisJob: Job? = null
     private var captureFx: CaptureFx? = null
     private var fxCounter = 0L
 
@@ -81,12 +85,25 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
     private val _feedback = MutableSharedFlow<Cue>(extraBufferCapacity = 16)
     val feedback: SharedFlow<Cue> = _feedback.asSharedFlow()
 
-    fun open(id: Long) {
-        if (record?.id == id) return
-        val r = app.profile.profile.value.games.firstOrNull { it.id == id } ?: return
+    init {
+        // Board, pieces and hints can be changed from the settings page and seen on the way back.
+        viewModelScope.launch { app.settings.settings.collect { publish() } }
+    }
+
+    /** Shows the archived game [id], keeping your place if it is already open. False if it is not in the archive. */
+    fun open(id: Long): Boolean {
+        if (record?.id == id) return true
+        val r = app.profile.profile.value.games.firstOrNull { it.id == id } ?: return false
+        // Nothing of the last game may colour this one.
+        analysisJob?.cancel()
+        analysis = null
+        partial = emptyMap()
+        insight = null
+        showSummary = false
+        captureFx = null
         record = r
         val g = ChessGame(r.startFen ?: Position.START_FEN)
-        runCatching { r.uci.forEach { g.playUci(it) } }
+        for (uci in r.uci) g.play(g.findUci(uci) ?: break)
         if (r.reason == EndReason.RESIGNATION.name && g.result == null) {
             val loser = when {
                 r.vsBot -> if (r.outcome == 'W') r.playerColor xor 1 else r.playerColor
@@ -101,33 +118,38 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
         whiteAtBottom = r.playerColor != Piece.BLACK
         analyse(r)
         publish()
+        return true
     }
 
     private fun analyse(r: GameRecord) {
         if (game.plyCount == 0) return
         val moves = game.history.map { it.move }
         val start = game.startFen
+        val result = game.result
         val evals = ConcurrentHashMap<Int, Eval>()
         partial = evals
         val ticks = MutableStateFlow(0)
-        viewModelScope.launch {
+        analysisJob = viewModelScope.launch {
             val progress = launch { ticks.collect { if (it > 0) publish() } }
-            val done = withContext(Dispatchers.Default) {
-                runCatching { GameAnalyzer().analyze(start, moves) { ply, e -> evals[ply] = e; ticks.update { it + 1 } } }.getOrNull()
+            val done = try {
+                GameAnalyzer().reviewOrNull(start, moves) { ply, e -> evals[ply] = e; ticks.update { it + 1 } }
+            } finally {
+                progress.cancel()
             }
-            progress.cancel()
             analysis = done
-            val read = withContext(Dispatchers.Default) { runCatching { GameInsights.analyse(start, moves, game.result, done) }.getOrNull() }
+            publish()
+            val read = withContext(Dispatchers.Default) { runCatching { GameInsights.analyse(start, moves, result, done) }.getOrNull() }
             if (read != null) {
-                val profile = app.profile.profile.value
+                // A game left before its review was done gets it now, for the skills and the coach.
+                val outcome = app.profile.addReview(r.id, r.uci, read, done)
                 insight = InsightPresenter.present(
                     read,
                     playerColor = if (r.vsBot) r.playerColor else null,
                     opponentName = r.difficulty?.label ?: "The computer",
                     completed = app.settings.settings.value.completedLessons,
-                    outcome = r.ratingAfter?.let { after -> GameOutcome(after - (r.ratingDelta ?: 0), after, emptyList(), false) },
+                    outcome = outcome,
                     rating = r.ratingAfter,
-                    provisional = profile.provisional,
+                    provisional = app.profile.profile.value.provisional,
                 )
             }
             publish()
@@ -145,26 +167,14 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
             viewPly - 1 -> PieceTracker.backwardHints(history[target].move)
             else -> emptyList()
         }
-        captureFx = if (target == viewPly + 1 && history[viewPly].captured != Piece.NONE) {
-            CaptureFx(++fxCounter, history[viewPly].move.to, history[viewPly].captured)
-        } else {
-            null
-        }
-        val sound = if (target == viewPly + 1) {
-            val rec = history[viewPly]
-            when {
-                rec.givesCheck -> Feedback.CHECK
-                rec.move.isPromotion -> Feedback.PROMOTE
-                rec.move.isCastle -> Feedback.CASTLE
-                rec.captured != Piece.NONE -> Feedback.CAPTURE
-                else -> Feedback.MOVE
-            }
-        } else {
-            Feedback.TICK
-        }
+        // Stepping forward one move looks and sounds like the move itself; any other jump is a light tick.
+        val played = history.getOrNull(viewPly)?.takeIf { target == viewPly + 1 }
+        captureFx = played?.captureSquare?.let { CaptureFx(++fxCounter, it, played.captured) }
+        val sound = played?.let(::feedbackFor) ?: Feedback.TICK
+        val landing = played?.move?.let { PieceMotion.landingMs(it.from, it.to, app.settings.settings.value.piecePace.pace) } ?: 0
         pieces = tracker.update(pieces, game.positionAt(target).boardCopy(), hints)
         viewPly = target
-        _feedback.tryEmit(Cue(sound, haptic = sound == Feedback.TICK))
+        _feedback.tryEmit(Cue(sound, haptic = sound == Feedback.TICK, delayMs = landing))
         publish()
     }
 
@@ -269,7 +279,7 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
                 outcome = outcome,
                 moves = (history.size + 1) / 2,
                 captures = history.count { h -> h.captured != Piece.NONE },
-                durationSeconds = 0,
+                durationSeconds = null,
                 checks = history.count { h -> h.givesCheck },
             )
         }
@@ -310,7 +320,9 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
             review = review,
             moment = moment?.first,
             insight = insight,
-            archived = true,
+            archiveId = r.id,
+            practice = r.practice,
+            blackBegan = (history.firstOrNull()?.color ?: game.sideToMove) == Piece.BLACK,
         )
     }
 }
@@ -326,9 +338,14 @@ fun ArchiveScreen(
     onSettings: () -> Unit,
     onOpenLesson: (String) -> Unit,
 ) {
-    LaunchedEffect(id) { vm.open(id) }
+    // A game that has since left the archive has nothing to show: go back to where it was listed.
+    LaunchedEffect(id) { if (!vm.open(id)) onBack() }
     val state by vm.state.collectAsStateWithLifecycle()
-    val view = LocalView.current
-    LaunchedEffect(vm) { feedback.playAll(vm.feedback, view) }
+    PlayCues(feedback, vm.feedback)
+    // Until this game is open the view model still holds the last one: show neither.
+    if (state.archiveId != id) {
+        IvoryBackground {}
+        return
+    }
     GameContent(state, vm, false, onBack, onNewGame, onSettings, onOpenLesson)
 }

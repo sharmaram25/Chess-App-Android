@@ -484,6 +484,25 @@ class VisualSnapshots {
     /** The result card once the game has been read: rating, opening, the tactics, the unlocks. */
     @Test
     fun gameSummaryInsight() {
+        paparazzi.snapshot { Themed(true) { GameContent(insightState(), NoActions, false, {}, {}, {}) } }
+    }
+
+    /** However much there is to say, what to do next stays in reach on a small phone. */
+    @Test
+    fun gameSummaryInsightSmallPhone() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5)
+        paparazzi.snapshot { Themed(false) { GameContent(insightState(), NoActions, false, {}, {}, {}) } }
+    }
+
+    /** The result and its rating are known at once; the rest follows as the engine reads the game. */
+    @Test
+    fun gameSummaryReading() {
+        val state = reviewState(opera.size, Settings(difficulty = Difficulty.MASTER), showSummary = true, analysing = 0.45f)
+        val known = insightState().insight!!.copy(opening = null, moments = emptyList(), unlocked = emptyList(), reading = true)
+        paparazzi.snapshot { Themed(true) { GameContent(state.copy(insight = known), NoActions, false, {}, {}, {}) } }
+    }
+
+    private fun insightState(): GameUiState {
         val s = Settings(difficulty = Difficulty.MASTER)
         val g = game(*opera.toTypedArray())
         val insight = GameInsights.analyse(Position.START_FEN, g.history.map { it.move }, g.result, operaAnalysis)
@@ -492,7 +511,23 @@ class VisualSnapshots {
             GameOutcome(1153, 1184, listOf(Achievement.SACRIFICE, Achievement.BEAT_IM), studiedOpening = false),
             rating = 1184, provisional = false,
         )
-        val state = reviewState(opera.size, s, showSummary = true).copy(insight = ui)
+        return reviewState(opera.size, s, showSummary = true).copy(insight = ui)
+    }
+
+    /** At a large system font size the header, player cards and coach line grow instead of clipping. */
+    @Test
+    fun gameReviewLargeFont() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(fontScale = 1.6f))
+        val s = Settings(difficulty = Difficulty.MASTER, boardThemeId = "walnut")
+        paparazzi.snapshot { Themed(false) { GameContent(reviewState(28, s, showSummary = false), NoActions, false, {}, {}, {}) } }
+    }
+
+    /** A practice game from a position with Black to move: the move list opens in Black's column. */
+    @Test
+    fun gamePracticeBlackBegan() {
+        val g = ChessGame("8/8/8/8/5k2/7r/8/6K1 b - - 0 1").apply { listOf("Kf3", "Kf1", "Rh1#").forEach { playSan(it) } }
+        val s = Settings(difficulty = Difficulty.MASTER)
+        val state = gameState(g, s, whiteAtBottom = false).copy(practice = true, blackBegan = true, title = "Practice vs International Master")
         paparazzi.snapshot { Themed(true) { GameContent(state, NoActions, false, {}, {}, {}) } }
     }
 }

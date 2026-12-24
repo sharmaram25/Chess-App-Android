@@ -19,6 +19,8 @@ data class SavedGame(
     val whiteAtBottom: Boolean,
     /** A practice game's starting position; null for the standard start. */
     val startFen: String? = null,
+    /** Time spent at the board, or null for a game saved before it was kept. */
+    val playedMs: Long? = null,
 )
 
 /** Persists the current game so "Continue" survives the app being closed or killed. */
@@ -38,6 +40,7 @@ class GameStore(context: Context) {
             .putBoolean("recorded", game.recorded)
             .putBoolean("whiteAtBottom", game.whiteAtBottom)
             .putString("startFen", game.startFen)
+            .putLong("playedMs", game.playedMs ?: UNKNOWN)
             .apply()
     }
 
@@ -55,11 +58,16 @@ class GameStore(context: Context) {
                 recorded = prefs.getBoolean("recorded", false),
                 whiteAtBottom = prefs.getBoolean("whiteAtBottom", true),
                 startFen = prefs.getString("startFen", null),
+                playedMs = prefs.getLong("playedMs", UNKNOWN).takeIf { it >= 0 },
             )
         }.getOrNull()
     }
 
     fun clear() {
         prefs.edit().clear().apply()
+    }
+
+    private companion object {
+        const val UNKNOWN = -1L
     }
 }

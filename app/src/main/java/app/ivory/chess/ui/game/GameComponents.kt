@@ -26,7 +26,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -79,7 +78,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.SizeTransform
@@ -118,7 +125,7 @@ fun PlayerCard(info: PlayerInfo?, modifier: Modifier = Modifier, compact: Boolea
     if (info == null) return
     val colors = Ivory.colors
     val active by animateFloatAsState(if (info.isTurn) 1f else 0f, tween(420, easing = FastOutSlowInEasing), label = "active")
-    val height by animateDpAsState(if (compact) PlayerCardCompactHeight else PlayerCardHeight, spring(dampingRatio = 0.9f, stiffness = 300f), label = "cardHeight")
+    val height by animateDpAsState(playerCardHeight(compact), spring(dampingRatio = 0.9f, stiffness = 300f), label = "cardHeight")
     Row(
         modifier
             .fillMaxWidth()
@@ -144,7 +151,7 @@ fun PlayerCard(info: PlayerInfo?, modifier: Modifier = Modifier, compact: Boolea
     ) {
         Avatar(info, active, if (compact) 34.dp else 42.dp)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).graphicsLayer { alpha = 0.6f + 0.4f * active }) {
+        Column(Modifier.weight(1f).graphicsLayer { alpha = 0.85f + 0.15f * active }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     info.name,
@@ -190,11 +197,15 @@ fun PlayerCard(info: PlayerInfo?, modifier: Modifier = Modifier, compact: Boolea
 }
 
 /** Height of a player card; compact cards give height back to the board on short screens. */
-val PlayerCardHeight = 62.dp
-val PlayerCardCompactHeight = 48.dp
+@Composable
+fun playerCardHeight(compact: Boolean): Dp = (if (compact) 48.dp else 62.dp) + twoLineGrowth()
+
+/** What two lines of text need beyond their usual height at the system's font size. */
+@Composable
+internal fun twoLineGrowth(): Dp = 40.dp * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
 
 @Composable
-private fun Avatar(info: PlayerInfo, active: Float, diameter: androidx.compose.ui.unit.Dp) {
+private fun Avatar(info: PlayerInfo, active: Float, diameter: Dp) {
     val colors = Ivory.colors
     Box(
         Modifier
@@ -264,7 +275,29 @@ private fun CapturedRow(captured: List<Int>, advantage: Int) {
 // Move strip
 // ------------------------------------------------------------------------------------------------
 
-private data class MoveItem(val label: String, val ply: Int)
+internal data class MoveItem(val label: String, val ply: Int) {
+    companion object {
+        const val NUMBER = -1
+        const val BLANK = -2
+    }
+}
+
+/** The scoresheet as a flat list: number, White's move, Black's move. A game Black began opens with "…". */
+internal fun moveItems(moves: List<String>, blackBegan: Boolean): List<MoveItem> {
+    val skipped = if (blackBegan) 1 else 0
+    fun cell(i: Int): MoveItem = when {
+        i < 0 -> MoveItem("…", MoveItem.BLANK)
+        i < moves.size -> MoveItem(moves[i], i + 1)
+        else -> MoveItem("", MoveItem.BLANK)
+    }
+    return buildList {
+        for (i in -skipped until moves.size step 2) {
+            add(MoveItem("${(i + skipped) / 2 + 1}.", MoveItem.NUMBER))
+            add(cell(i))
+            add(cell(i + 1))
+        }
+    }
+}
 
 /** Horizontal move list in a soft tray; edges fade out, the shown move is highlighted. */
 @Composable
@@ -278,12 +311,14 @@ fun MoveStrip(
     /** Review verdicts (index = ply - 1); errors are coloured and annotated. */
     qualities: List<MoveQuality> = emptyList(),
     finished: Boolean = false,
+    /** The game began from a position with Black to move. */
+    blackBegan: Boolean = false,
 ) {
     val colors = Ivory.colors
     val listState = rememberLazyListState()
-    fun itemIndexFor(ply: Int): Int = if (ply <= 0) 0 else ((ply - 1) / 2) * 3 + 1 + (ply - 1) % 2
-    LaunchedEffect(viewPly, moves.size) {
-        if (moves.isNotEmpty()) listState.animateScrollToItem((itemIndexFor(viewPly) - 3).coerceAtLeast(0))
+    val items = remember(moves, blackBegan) { moveItems(moves, blackBegan) }
+    LaunchedEffect(viewPly, items) {
+        if (items.isNotEmpty()) listState.animateScrollToItem((items.indexOfFirst { it.ply == viewPly } - 3).coerceAtLeast(0))
     }
     val reviewing = viewPly != livePly
     Row(
@@ -320,15 +355,6 @@ fun MoveStrip(
                 )
                 return@Box
             }
-            val items = remember(moves) {
-                buildList {
-                    for (i in moves.indices step 2) {
-                        add(MoveItem("${i / 2 + 1}.", -1))
-                        add(MoveItem(moves[i], i + 1))
-                        add(if (i + 1 < moves.size) MoveItem(moves[i + 1], i + 2) else MoveItem("", -2))
-                    }
-                }
-            }
             LazyRow(
                 state = listState,
                 contentPadding = PaddingValues(horizontal = 10.dp),
@@ -337,13 +363,13 @@ fun MoveStrip(
             ) {
                 itemsIndexed(items, key = { index, _ -> index }) { _, item ->
                     when (item.ply) {
-                        -1 -> Text(
+                        MoveItem.NUMBER -> Text(
                             item.label,
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.textTertiary,
                             modifier = Modifier.padding(start = 8.dp, end = 2.dp),
                         )
-                        -2 -> Spacer(Modifier.width(1.dp))
+                        MoveItem.BLANK -> Text(item.label, style = MaterialTheme.typography.labelLarge, color = colors.textTertiary, modifier = Modifier.padding(horizontal = if (item.label.isEmpty()) 0.dp else 9.dp))
                         else -> MoveChip(
                             item,
                             active = item.ply == viewPly,
@@ -413,6 +439,7 @@ private fun MoveChip(item: MoveItem, active: Boolean, future: Boolean, isNewest:
             .clip(RoundedCornerShape(9.dp))
             .background(bg)
             .pressable(pressedScale = 0.92f) { onSelect(item.ply) }
+            .semantics { selected = active }
             .padding(horizontal = 9.dp, vertical = 6.dp),
     )
 }
@@ -501,7 +528,7 @@ fun SummaryCard(
             .clip(RoundedCornerShape(30.dp))
             .background(colors.surface.copy(alpha = 0.97f))
             // Swallow taps so they don't reach the scrim behind the card.
-            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+            .clickable(remember { MutableInteractionSource() }, indication = null) {}
             .drawBehind {
                 // Frosted glass: a soft bloom in the outcome colour and a slow specular sweep.
                 val bloomCenter = Offset(size.width * 0.5f, 0f)
@@ -518,53 +545,62 @@ fun SummaryCard(
                     ),
                 )
             }
-            .border(1.dp, Brush.verticalGradient(listOf(colors.glassBorder, Color.Transparent)), RoundedCornerShape(30.dp))
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .border(1.dp, Brush.verticalGradient(listOf(colors.glassBorder, Color.Transparent)), RoundedCornerShape(30.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.fillMaxWidth()) {
-            IconAction(IvoryIcons.Close, "Close", Modifier.align(Alignment.TopEnd), size = 36.dp, onClick = onClose)
-            Column(Modifier.align(Alignment.Center).padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                OutcomeEmblem(accent)
-                Spacer(Modifier.height(8.dp))
-                Text(summary.title, style = MaterialTheme.typography.displaySmall, color = colors.textPrimary)
-                Spacer(Modifier.height(2.dp))
-                Text(summary.subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, textAlign = TextAlign.Center)
+        // What the game showed scrolls; what to do next stays in reach below it.
+        val scroll = rememberScrollState()
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.fillMaxWidth()) {
+                IconAction(IvoryIcons.Close, "Close", Modifier.align(Alignment.TopEnd), onClick = onClose)
+                Column(Modifier.align(Alignment.Center).padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    OutcomeEmblem(accent)
+                    Spacer(Modifier.height(8.dp))
+                    Text(summary.title, style = MaterialTheme.typography.displaySmall, color = colors.textPrimary)
+                    Spacer(Modifier.height(2.dp))
+                    Text(summary.subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, textAlign = TextAlign.Center)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            InsightSection(insight, analysing = review != null && !review.ready, onLesson = onLesson, onMoment = onReview)
+            if (insight != null || (review != null && !review.ready)) Spacer(Modifier.height(14.dp))
+            if (review != null) {
+                ReviewSummary(review, onOpen = onReview)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    listOfNotNull(
+                        "${summary.moves} moves", "${summary.captures} captures", "${summary.checks} checks",
+                        summary.durationSeconds?.let(::formatDuration),
+                    ).joinToString("  ·  "),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textTertiary,
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.surfaceSunken.copy(alpha = 0.6f))
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    Stat("${summary.moves}", "Moves")
+                    Stat("${summary.captures}", "Captures")
+                    Stat("${summary.checks}", "Checks")
+                    summary.durationSeconds?.let { Stat(formatDuration(it), "Time") }
+                }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        InsightSection(insight, analysing = review != null && !review.ready, onLesson = onLesson, onMoment = onReview)
-        if (insight != null || (review != null && !review.ready)) Spacer(Modifier.height(14.dp))
-        if (review != null) {
-            ReviewSummary(review, onOpen = onReview)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                listOfNotNull(
-                    "${summary.moves} moves", "${summary.captures} captures", "${summary.checks} checks",
-                    formatDuration(summary.durationSeconds).takeIf { summary.durationSeconds > 0 },
-                ).joinToString("  ·  "),
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = colors.textTertiary,
-                textAlign = TextAlign.Center,
-            )
-        } else {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.surfaceSunken.copy(alpha = 0.6f))
-                    .padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                Stat("${summary.moves}", "Moves")
-                Stat("${summary.captures}", "Captures")
-                Stat("${summary.checks}", "Checks")
-                Stat(formatDuration(summary.durationSeconds), "Time")
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // A line appears between the two while there is more to read underneath.
+        // (Until it is first measured, the scroll range reads as endless.)
+        val hasMore = scroll.maxValue != Int.MAX_VALUE && scroll.canScrollForward
+        val more by animateFloatAsState(if (hasMore) 1f else 0f, tween(180), label = "more")
+        Box(Modifier.fillMaxWidth().height(1.dp).graphicsLayer { alpha = more }.background(colors.hairline))
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("New game", Modifier.weight(1f), onClick = onNewGame)
             if (archived) {
                 PrimaryButton("Close", Modifier.weight(1f), onClick = onClose)
@@ -610,7 +646,9 @@ private fun Stat(value: String, label: String) {
     }
 }
 
-private fun formatDuration(seconds: Long): String = "%d:%02d".format(seconds / 60, seconds % 60)
+internal fun formatDuration(seconds: Long): String =
+    if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+    else "%d:%02d".format(seconds / 60, seconds % 60)
 
 // ------------------------------------------------------------------------------------------------
 // Title ladder (difficulty)
@@ -648,7 +686,6 @@ fun TitleLadder(selected: Difficulty, theme: BoardTheme, onSelect: (Difficulty) 
                 Modifier
                     .fillMaxWidth()
                     .height(cellHeight + RankInset * 2 + headroom)
-                    .pointerInput(cellPx) { detectTapGestures { pick(it.x) } }
                     .pointerInput(cellPx) {
                         detectHorizontalDragGestures(onDragStart = { pick(it.x) }) { change, _ -> pick(change.position.x) }
                     },
@@ -697,12 +734,16 @@ fun TitleLadder(selected: Difficulty, theme: BoardTheme, onSelect: (Difficulty) 
                         .padding(RankInset)
                         .height(cellHeight),
                 ) {
-                    tiers.forEach { tier ->
+                    tiers.forEachIndexed { i, tier ->
                         val lift by animateFloatAsState(if (tier == selected) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 420f), label = "lift")
                         Canvas(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
+                                .selectable(tier == selected, remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { select(tier) }
+                                .semantics {
+                                    contentDescription = "${tier.label}, level ${i + 1} of ${tiers.size}"
+                                }
                                 .padding(8.dp)
                                 .graphicsLayer {
                                     val scale = 0.9f + 0.16f * lift
@@ -717,7 +758,8 @@ fun TitleLadder(selected: Difficulty, theme: BoardTheme, onSelect: (Difficulty) 
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = RankInset)) {
+            // Abbreviations for the eye; the squares above already say each title in full.
+            Row(Modifier.fillMaxWidth().padding(horizontal = RankInset).clearAndSetSemantics {}) {
                 tiers.forEach { tier ->
                     val tint by animateColorAsState(if (tier == selected) colors.accent else colors.textTertiary, tween(200), label = "abbr")
                     Text(
@@ -783,7 +825,8 @@ private fun SideTile(side: SideChoice, selected: Boolean, modifier: Modifier, on
             .clip(RoundedCornerShape(20.dp))
             .background(lerp(colors.surface, colors.surfaceRaised, on))
             .border(if (selected) 1.5.dp else 1.dp, lerp(colors.hairline, colors.accent, on), RoundedCornerShape(20.dp))
-            .pressable(onClick = onClick)
+            .pressable(role = Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected }
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

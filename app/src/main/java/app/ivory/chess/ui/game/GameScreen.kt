@@ -1,6 +1,5 @@
 package app.ivory.chess.ui.game
 
-import app.ivory.chess.audio.playAll
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -55,13 +54,19 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ivory.chess.audio.FeedbackPlayer
+import app.ivory.chess.audio.PlayCues
 import app.ivory.chess.data.GameMode
+import app.ivory.chess.domain.engine.Piece
 import app.ivory.chess.ui.board.ChessBoard
 import app.ivory.chess.ui.components.IconAction
 import app.ivory.chess.ui.components.IvoryBackground
@@ -88,8 +93,11 @@ fun GameScreen(
     onOpenLesson: (String) -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val view = LocalView.current
-    LaunchedEffect(vm) { feedback.playAll(vm.feedback, view) }
+    PlayCues(feedback, vm.feedback)
+    LifecycleStartEffect(vm) {
+        vm.setOnScreen(true)
+        onStopOrDispose { vm.setOnScreen(false) }
+    }
     LaunchedEffect(vm) { vm.ensureReview() }
     val intro = remember { vm.consumeIntro() }
     GameContent(state, vm, intro, onBack, onNewGame, onSettings, onOpenLesson)
@@ -158,6 +166,7 @@ fun GameContent(
             onLive = actions::exitReview,
             qualities = state.review?.qualities.orEmpty(),
             finished = finished,
+            blackBegan = state.blackBegan,
         )
     }
     val panel: @Composable () -> Unit = { ReviewPanel(state, onScrub = actions::reviewPly) }
@@ -174,6 +183,7 @@ fun GameContent(
     }
 
     IvoryBackground {
+        OpponentMoveAnnouncer(state)
         BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
             val screenW = maxWidth
             val screenH = maxHeight
@@ -207,9 +217,11 @@ fun GameContent(
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         // Board and everything attached to it; spare height splits evenly above and below.
                         val stripBlock = 14.dp + 44.dp
-                        val reviewBlock = 14.dp + 52.dp + 8.dp + ReviewGraphHeight
+                        val reviewBlock = 14.dp + coachLineHeight() + 8.dp + ReviewGraphHeight
                         val widthLimit = maxWidth - 24.dp
-                        fun cards(compact: Boolean) = (if (compact) PlayerCardCompactHeight else PlayerCardHeight) * 2 + 8.dp * 2 + 24.dp
+                        val fullCard = playerCardHeight(compact = false)
+                        val compactCard = playerCardHeight(compact = true)
+                        fun cards(compact: Boolean) = (if (compact) compactCard else fullCard) * 2 + 8.dp * 2 + 24.dp
                         // In review the move list stays only where it costs the board nothing.
                         val showStrip = !reviewMode || maxHeight - (cards(false) + stripBlock + reviewBlock) >= widthLimit
                         val extras = (if (showStrip) stripBlock else 0.dp) + (if (reviewMode) reviewBlock else 0.dp)
@@ -345,6 +357,28 @@ fun GameContent(
     }
 }
 
+/**
+ * Tells a screen reader what the computer just played, and how the game ended. Sighted players see
+ * the piece travel; without this, its reply would pass in silence.
+ */
+@Composable
+private fun OpponentMoveAnnouncer(state: GameUiState) {
+    val mover = state.sideToMove xor 1
+    val last = state.moves.lastOrNull()
+    val message = when {
+        state.archived || state.isReviewing || last == null -> ""
+        state.phase == Phase.FINISHED -> state.summary?.let { "${it.title}. ${it.subtitle}" }.orEmpty()
+        state.mode == GameMode.BOT && mover != state.humanColor -> "${state.difficulty.label}: ${SpokenMove.of(last)}"
+        else -> ""
+    }
+    Box(
+        Modifier.size(1.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = message
+        },
+    )
+}
+
 @Composable
 private fun MoreSheetContent(
     state: GameUiState,
@@ -364,10 +398,15 @@ private fun MoreSheetContent(
     ) { confirming ->
         Column {
             if (confirming) {
-                Text("Resign this game?", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                val resigning = Piece.colorName(state.sideToMove)
+                Text(if (state.mode == GameMode.BOT) "Resign this game?" else "$resigning resigns?", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (state.mode == GameMode.BOT) "It counts as a loss against the ${state.difficulty.label}." else "The player to move resigns.",
+                    when {
+                        state.practice -> "This is a practice game, so it does not count against you."
+                        state.mode == GameMode.BOT -> "It counts as a loss against the ${state.difficulty.label}."
+                        else -> "It is $resigning's move. ${Piece.colorName(state.sideToMove xor 1)} wins the game."
+                    },
                     style = MaterialTheme.typography.bodySmall, color = colors.textSecondary,
                 )
                 Spacer(Modifier.height(14.dp))

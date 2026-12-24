@@ -93,6 +93,9 @@ import app.ivory.chess.ui.tour.tourTarget
 import app.ivory.chess.ui.theme.Ivory
 import app.ivory.chess.ui.theme.LocalMotionEnabled
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.lifecycle.compose.LifecycleStartEffect
+import java.time.LocalDate
 import java.util.Calendar
 
 @Composable
@@ -165,7 +168,12 @@ fun HomeScreen(
                     LearnCard(lessonsDone, lessonsTotal, nextLesson, Modifier.weight(1f).entrance(index++).tourTarget("home.learn"), onLearn)
                 }
                 Spacer(Modifier.height(12.dp))
-                val today = remember { java.time.LocalDate.now().toEpochDay() }
+                // Left open overnight, the page shows the new day's puzzle when it is next seen.
+                var today by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+                LifecycleStartEffect(Unit) {
+                    today = LocalDate.now().toEpochDay()
+                    onStopOrDispose { }
+                }
                 DailyPuzzle.forDay(today)?.let { puzzle ->
                     PuzzleCard(puzzle, solved = settings.dailySolvedDay == today, settings, Modifier.entrance(index++).tourTarget("home.puzzle")) {
                         onPuzzle(puzzle.lessonId, puzzle.step)
@@ -295,7 +303,10 @@ private fun LastGameCard(game: GameUiState, settings: Settings, modifier: Modifi
     val sides = game.review?.sides.orEmpty()
     val line = when {
         sides.isEmpty() -> summary.subtitle
-        game.humanColor != null -> "${game.title} · " + sides.firstOrNull { it.color == game.humanColor }?.let { "accuracy ${pct(it.accuracy)}" }.orEmpty()
+        // The number first: on a narrow screen the opponent's title is what may be cut short.
+        game.humanColor != null -> listOfNotNull(
+            sides.firstOrNull { it.color == game.humanColor }?.let { "Accuracy ${pct(it.accuracy)}" }, game.title,
+        ).joinToString(" · ")
         else -> sides.sortedBy { it.color }.joinToString("  ·  ") { "${it.name} ${pct(it.accuracy)}" }
     }
     IvoryCard(modifier.fillMaxWidth(), onClick = onClick) {

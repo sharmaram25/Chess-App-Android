@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.ivory.chess.ui.theme.Ivory
@@ -229,7 +230,8 @@ fun SegmentedControl(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .pressable(pressedScale = 0.96f, role = Role.Tab) { onSelect(i) },
+                        .pressable(pressedScale = 0.96f, role = Role.Tab) { onSelect(i) }
+                        .semantics { selected = i == selectedIndex },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

@@ -76,6 +76,32 @@ class ProfileTest {
         assertTrue(again.unlocked.isEmpty())
     }
 
+    /** Recorded when it ends, reviewed later: the same profile as doing both at once, rated once. */
+    @Test
+    fun aReviewCompletesARecordedGame() {
+        val insight = GameInsight(
+            OpeningMatch("Italian Game", null, listOf("italian"), 8, null),
+            listOf(Moment(18, Piece.WHITE, Motif.FORK, Execution.PLAYED, "Nc7+", ""), Moment(24, Piece.WHITE, Motif.PIN, Execution.MISSED, "h3", "")),
+        )
+        val bare = record(7, 'W').copy(accuracy = null, opponentAccuracy = null)
+        val (recorded, first) = ProfileUpdate.afterGame(Profile(), bare, quiet, emptySet(), lessons.size, null, null, 1, 100)
+        fun review(id: Long, uci: List<String>) = ProfileUpdate.afterReview(recorded, id, uci, insight, null, setOf("italian"), lessons.size, 2)
+
+        val (reviewed, second) = review(7, bare.uci)
+        assertEquals(recorded.rating, reviewed.rating)
+        assertEquals(1, reviewed.ratedGames)
+        assertEquals(first.ratingBefore to first.ratingAfter, second.ratingBefore to second.ratingAfter)
+        val g = reviewed.games.single()
+        assertEquals("Italian Game", g.openingName)
+        assertEquals(listOf("FORK") to listOf("PIN"), g.achieved to g.missed)
+        assertTrue(Achievement.FORK in second.unlocked && Achievement.BOOK_TO_BOARD in second.unlocked)
+        assertFalse(Achievement.FIRST_WIN in second.unlocked)
+
+        // A review of other moves, or of a game no longer kept, belongs to nothing here.
+        assertEquals(recorded, review(7, bare.uci.drop(1)).first)
+        assertEquals(recorded, review(8, bare.uci).first)
+    }
+
     @Test
     fun passAndPlayLeavesTheRatingAlone() {
         val pp = record(9, 'W').copy(vsBot = false, difficulty = null, playerColor = -1)

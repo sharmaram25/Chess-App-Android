@@ -161,7 +161,11 @@ class MainActivity : ComponentActivity() {
                                 vm = gameVm,
                                 feedback = feedback,
                                 onBack = { nav.pop() },
-                                onNewGame = { mode -> nav.replace(if (mode == GameMode.BOT) Route.BotSetup else Route.FriendSetup) },
+                                onNewGame = { mode ->
+                                    val setup = if (mode == GameMode.BOT) Route.BotSetup else Route.FriendSetup
+                                    // Changed your mind? Back leads to the game you were playing.
+                                    if (game.inProgress) nav.push(setup) else nav.replace(setup)
+                                },
                                 onSettings = { nav.push(Route.Settings) },
                                 onOpenLesson = { id -> nav.push(Route.Lesson(id)) },
                             )

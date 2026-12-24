@@ -8,6 +8,7 @@ import app.ivory.chess.domain.engine.Attacks
 import app.ivory.chess.domain.engine.EndReason
 import app.ivory.chess.domain.engine.GameResult
 import app.ivory.chess.domain.engine.Move
+import app.ivory.chess.domain.engine.MoveNumber
 import app.ivory.chess.domain.engine.Piece
 import app.ivory.chess.domain.engine.Position
 import app.ivory.chess.domain.engine.San
@@ -85,7 +86,7 @@ data class Moment(
     val achieved: Boolean get() = execution == Execution.PLAYED || execution == Execution.LATE
 
     /** "18. Nc7+" or "18… Nc7+". */
-    val label: String get() = "${(ply + 1) / 2}${if (ply % 2 == 1) "." else "…"} $san"
+    val label: String get() = MoveNumber.label(ply, color, san)
 }
 
 /** The opening the game followed, as far as the lesson library knows it. */

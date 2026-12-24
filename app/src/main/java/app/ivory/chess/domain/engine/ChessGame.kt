@@ -33,6 +33,30 @@ data class MoveRecord(
     val givesCheck: Boolean,
 ) {
     val color: Int get() = Piece.color(piece)
+
+    /** Where the captured piece stood (beside the pawn when en passant), or null without a capture. */
+    val captureSquare: Int?
+        get() = when {
+            captured == Piece.NONE -> null
+            move.isEnPassant -> if (color == Piece.WHITE) move.to - 8 else move.to + 8
+            else -> move.to
+        }
+}
+
+/**
+ * Move numbers as a scoresheet writes them. A game from a set-up position may begin with Black:
+ * that move is "1…", and White's reply is already move 2.
+ */
+object MoveNumber {
+    /** The number of the move played at [ply] (1 = the first) by [color]. */
+    fun of(ply: Int, color: Int): Int {
+        val blackBegan = (ply % 2 == 1) == (color == Piece.BLACK)
+        return (ply + if (blackBegan) 2 else 1) / 2
+    }
+
+    /** "12. Nf3" or "12… Nf3". */
+    fun label(ply: Int, color: Int, san: String): String =
+        "${of(ply, color)}${if (color == Piece.WHITE) "." else "…"} $san"
 }
 
 /**

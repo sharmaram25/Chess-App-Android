@@ -1,6 +1,6 @@
 package app.ivory.chess.ui.learn
 
-import app.ivory.chess.audio.playAll
+import app.ivory.chess.audio.PlayCues
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
@@ -65,11 +65,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ivory.chess.audio.FeedbackPlayer
 import app.ivory.chess.domain.engine.Position
@@ -129,8 +129,8 @@ fun LessonScreen(
     startStep: Int = 0,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val view = LocalView.current
-    LaunchedEffect(vm) { feedback.playAll(vm.feedback, view) }
+    PlayCues(feedback, vm.feedback)
+    LifecycleStartEffect(vm) { onStopOrDispose { vm.pauseAutoplay() } }
     LaunchedEffect(lessonId, startStep) { vm.ensureOpen(lessonId, startStep) }
     val finishedBaseline = remember { vm.state.value.finishedCount }
     LaunchedEffect(state.finishedCount) { if (state.finishedCount > finishedBaseline) onBack() }
@@ -156,7 +156,7 @@ private fun LessonPlayer(state: LessonUiState, vm: LearnViewModel, theme: BoardT
         val screenH = maxHeight
         val landscape = screenW > screenH * 1.05f
         val header: @Composable () -> Unit = {
-            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconAction(IvoryIcons.Back, "Back", onClick = onBack)
                 Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                     Text(lesson.title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)

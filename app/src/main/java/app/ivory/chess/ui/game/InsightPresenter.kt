@@ -52,6 +52,8 @@ data class InsightUi(
     val title: String?,
     val provisional: Boolean,
     val unlocked: List<String>,
+    /** The result is in, but the game is still being read: opening and highlights are to come. */
+    val reading: Boolean = false,
 )
 
 /**

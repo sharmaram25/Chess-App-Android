@@ -196,11 +196,12 @@ private fun StartFooter(gameInProgress: Boolean, onStart: () -> Unit) {
             Text(
                 "Starting a new game ends the one in progress.",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textTertiary,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(bottom = 10.dp),
             )
         }
-        PrimaryButton("Start game", Modifier.widthIn(max = 520.dp).fillMaxWidth(), icon = IvoryIcons.Play, onClick = onStart)
+        PrimaryButton(if (gameInProgress) "Start new game" else "Start game", Modifier.widthIn(max = 520.dp).fillMaxWidth(), icon = IvoryIcons.Play, onClick = onStart)
     }
 }
 

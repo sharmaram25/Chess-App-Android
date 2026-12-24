@@ -51,6 +51,11 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.composed
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ivory.chess.domain.engine.Piece
@@ -116,7 +121,7 @@ fun PageHeader(
     Row(
         modifier
             .fillMaxWidth()
-            .height(60.dp)
+            .heightIn(min = 60.dp)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -218,6 +223,7 @@ fun ToggleRow(label: String, on: Boolean, caption: String? = null, onToggle: () 
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .pressable(pressedScale = 0.985f, role = Role.Switch, onClick = onToggle)
+            .semantics { toggleableState = ToggleableState(on) }
             .padding(vertical = 10.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -235,7 +241,7 @@ fun ToggleRow(label: String, on: Boolean, caption: String? = null, onToggle: () 
 fun ThemeSwatch(theme: BoardTheme, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = Ivory.colors
     val lift by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "swatch")
-    Column(modifier.pressable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.pressable(role = Role.RadioButton, onClick = onClick).semantics { this.selected = selected }, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
                 .fillMaxWidth()

@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.ivory.chess.BuildConfig
 import app.ivory.chess.data.Settings
@@ -203,7 +204,7 @@ private fun RecordRow(d: Difficulty, settings: Settings) {
 private fun PieceSetSwatch(set: PieceSet, board: BoardTheme, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = Ivory.colors
     val lift by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "set")
-    Column(modifier.pressable(onClick = onClick).semantics { this.selected = selected }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.pressable(role = Role.RadioButton, onClick = onClick).semantics { this.selected = selected }, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             Modifier
                 .fillMaxWidth()

@@ -1,10 +1,18 @@
 package app.ivory.chess.ui.game
 
+import app.ivory.chess.audio.Feedback
 import app.ivory.chess.domain.analysis.Eval
 import app.ivory.chess.domain.analysis.GameAnalysis
+import app.ivory.chess.domain.analysis.GameAnalyzer
 import app.ivory.chess.domain.analysis.MoveQuality
 import app.ivory.chess.domain.analysis.MoveReview
+import app.ivory.chess.domain.engine.Move
+import app.ivory.chess.domain.engine.MoveNumber
+import app.ivory.chess.domain.engine.MoveRecord
 import app.ivory.chess.domain.engine.Piece
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Builds the review's UI state from an analysis. Shared by the live game and by games reopened
@@ -58,8 +66,25 @@ internal object ReviewBuilder {
         val win = (eval.whiteWinPercent / 100.0).toFloat()
         if (ply == 0) return ReviewMoment(0, null, Piece.WHITE, null, eval.format(), win, null) to null
         val m = a.moves[ply - 1]
-        val number = (ply + 1) / 2
-        val label = if (m.color == Piece.WHITE) "$number. ${m.san}" else "$number… ${m.san}"
-        return ReviewMoment(ply, label, m.color, m.quality, eval.format(), win, m.bestSan, highlight?.headline) to m
+        return ReviewMoment(ply, MoveNumber.label(ply, m.color, m.san), m.color, m.quality, eval.format(), win, m.bestSan, highlight?.headline) to m
     }
+}
+
+/** The review of a game, or null if the engine fails: a bonus the page can go without. */
+suspend fun GameAnalyzer.reviewOrNull(startFen: String, moves: List<Move>, onPosition: (Int, Eval) -> Unit): GameAnalysis? = try {
+    withContext(Dispatchers.Default) { analyze(startFen, moves, onPosition) }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: RuntimeException) {
+    android.util.Log.w("IvoryChess", "Game review failed", e)
+    null
+}
+
+/** How a move sounds and feels, by the most notable thing about it. */
+fun feedbackFor(record: MoveRecord): Feedback = when {
+    record.givesCheck -> Feedback.CHECK
+    record.move.isPromotion -> Feedback.PROMOTE
+    record.move.isCastle -> Feedback.CASTLE
+    record.captured != Piece.NONE -> Feedback.CAPTURE
+    else -> Feedback.MOVE
 }

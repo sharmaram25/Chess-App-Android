@@ -63,6 +63,10 @@ fun InsightSection(
             return@Column
         }
         RatingRow(insight)
+        if (insight.reading) {
+            if (insight.ratingAfter != null) Spacer(Modifier.height(10.dp))
+            ReadingPlaceholder()
+        }
         insight.opening?.let { o ->
             Spacer(Modifier.height(10.dp))
             OpeningRow(o, onLesson)

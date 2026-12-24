@@ -28,7 +28,10 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 
 /** Every page of the app. */
@@ -73,16 +76,17 @@ class Navigator(initial: List<Route>) {
     /** The page under the current one: where Back leads. */
     val previous: Route? get() = stack.getOrNull(stack.size - 2)
 
+    /** Opens [route]. A page is only ever in the stack once: visited again, it moves to the top. */
     fun push(route: Route) {
         if (current == route) return
         isPop = false
-        stack = stack + route
+        stack = stack - route + route
     }
 
     /** Replaces the current page, e.g. setup -> game, so Back skips the setup page. */
     fun replace(route: Route) {
         isPop = false
-        stack = stack.dropLast(1) + route
+        stack = stack.dropLast(1) - route + route
     }
 
     /** Back to the first page, e.g. to replay the home tour. */
@@ -104,6 +108,12 @@ class Navigator(initial: List<Route>) {
             save = { nav -> nav.stack.map { it.key } },
             restore = { keys -> Navigator(keys.map(Route::decode).ifEmpty { listOf(Route.Home) }) },
         )
+    }
+}
+
+private fun Modifier.ignoreTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 
@@ -169,6 +179,10 @@ fun NavHost(navigator: Navigator, modifier: Modifier = Modifier, content: @Compo
         transitionSpec = { if (navigator.isPop || gestureBack) backward() else forward() },
         modifier = modifier,
     ) { route ->
-        holder.SaveableStateProvider(route.key) { content(route) }
+        // A page sliding away is no longer for touching: a second tap must not act twice.
+        val leaving = route != navigator.current
+        Box(if (leaving) Modifier.ignoreTouches() else Modifier, propagateMinConstraints = true) {
+            holder.SaveableStateProvider(route.key) { content(route) }
+        }
     }
 }

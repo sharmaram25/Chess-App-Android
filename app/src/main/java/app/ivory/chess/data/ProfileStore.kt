@@ -1,12 +1,15 @@
 package app.ivory.chess.data
 
 import android.content.Context
+import app.ivory.chess.domain.analysis.GameAnalysis
 import app.ivory.chess.domain.bot.Difficulty
 import app.ivory.chess.domain.engine.ChessGame
 import app.ivory.chess.domain.engine.Piece
+import app.ivory.chess.domain.insight.GameInsight
 import app.ivory.chess.domain.insight.Openings
 import app.ivory.chess.domain.learn.LessonLibrary
 import app.ivory.chess.domain.profile.Achievement
+import app.ivory.chess.domain.profile.GameOutcome
 import app.ivory.chess.domain.profile.GameRecord
 import app.ivory.chess.domain.profile.Profile
 import app.ivory.chess.domain.profile.ProfileCodec
@@ -45,6 +48,18 @@ class ProfileStore(context: Context, private val settings: SettingsStore, privat
             next
         }
         return unlocked
+    }
+
+    /** Files the review of a finished game with its record. Returns the game's rating change and what it unlocked. */
+    fun addReview(id: Long, uci: List<String>, insight: GameInsight, review: GameAnalysis?): GameOutcome? {
+        var outcome: GameOutcome? = null
+        val completed = settings.settings.value.completedLessons
+        update { p ->
+            val (next, o) = ProfileUpdate.afterReview(p, id, uci, insight, review, completed, LessonLibrary.lessons.size, System.currentTimeMillis())
+            outcome = o
+            next
+        }
+        return outcome
     }
 
     fun today(): Long = LocalDate.now().toEpochDay()

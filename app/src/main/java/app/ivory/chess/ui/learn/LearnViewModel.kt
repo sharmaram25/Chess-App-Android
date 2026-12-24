@@ -119,9 +119,11 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
         if (lesson?.id != id || opened != "$id@$step") open(id, step)
     }
 
-    fun close() {
+    /** The lesson page left the screen: a demonstration does not play on unseen. */
+    fun pauseAutoplay() {
+        if (!autoplay) return
+        autoplay = false
         job?.cancel()
-        lesson = null
         publish()
     }
 
@@ -130,9 +132,13 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
         if (stepIndex < l.steps.lastIndex) {
             loadStep(stepIndex + 1)
         } else {
+            job?.cancel()
+            autoplay = false
             if (stepDone) markProgress()
             finishedCount++
-            close()
+            // The page stays as it is while it slides away; opened again, the lesson starts afresh.
+            opened = null
+            publish()
         }
     }
 
@@ -200,7 +206,7 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onDrop(from: Int, to: Int?) {
-        if (to == null || to == from) {
+        if (busy || to == null || to == from) {
             publish()
             return
         }
@@ -376,6 +382,8 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
         val step = lesson?.steps?.getOrNull(stepIndex) as? LessonStep.Puzzle ?: return
         if (busy || puzzleStatus == PuzzleStatus.SOLVED) return
         busy = true
+        selected = null
+        promotion = null
         job = viewModelScope.launch {
             while (puzzleIndex < step.solution.size) {
                 val move = game.findSan(step.solution[puzzleIndex]) ?: break
@@ -474,10 +482,7 @@ class LearnViewModel(application: Application) : AndroidViewModel(application) {
         pieces = tracker.update(pieces, game.board(), PieceTracker.forwardHints(move))
         lastMove = move.from to move.to
         selected = null
-        if (record.captured != Piece.NONE) {
-            val square = if (move.isEnPassant) (if (record.color == Piece.WHITE) move.to - 8 else move.to + 8) else move.to
-            captureFx = CaptureFx(++fxCounter, square, record.captured)
-        }
+        record.captureSquare?.let { captureFx = CaptureFx(++fxCounter, it, record.captured) }
         emit(
             when {
                 record.givesCheck -> Feedback.CHECK
