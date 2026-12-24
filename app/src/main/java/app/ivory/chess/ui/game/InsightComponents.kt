@@ -102,7 +102,7 @@ private fun RatingRow(insight: InsightUi) {
         Column(Modifier.weight(1f)) {
             Text("IVORY RATING", style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("$after", style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"), color = colors.textPrimary)
+                Text("$after", style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     insight.title?.let { "plays like a $it" + if (insight.provisional) " · provisional" else "" }.orEmpty(),

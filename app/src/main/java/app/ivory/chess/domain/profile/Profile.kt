@@ -78,6 +78,9 @@ object Rating {
     const val START = 800
     const val PROVISIONAL_GAMES = 5
 
+    /** How many ratings the history keeps. */
+    const val HISTORY = 120
+
     fun of(d: Difficulty): Int = when (d) {
         Difficulty.CASUAL -> 650
         Difficulty.CLUB -> 1000
@@ -99,24 +102,67 @@ object Rating {
         (rating + k(games) * (score - expected(rating, opponent))).roundToInt().coerceIn(100, 3000)
 
     /**
-     * A starting rating from results recorded before the profile existed: the performance
-     * rating over them (average opponent, plus 400 per net win per game), with the count.
+     * A starting rating from results recorded before the profile existed, with their count: the
+     * games are replayed from [START] like any others. Only totals were kept, not the order, so
+     * the weakest opponents come first and each one's wins, draws and losses are spread evenly.
      */
     fun seed(records: Map<Difficulty, Triple<Int, Int, Int>>): Pair<Int, Int> {
+        var rating = START
         var games = 0
-        var opponents = 0L
-        var net = 0
-        for ((d, r) in records) {
-            val (w, l, dr) = r
-            val n = w + l + dr
-            games += n
-            opponents += of(d).toLong() * n
-            net += w - l
+        for (d in Difficulty.entries) {
+            val (wins, losses, draws) = records[d] ?: continue
+            val total = wins + losses + draws
+            val left = intArrayOf(wins, draws, losses)
+            val share = left.copyOf()
+            for (i in 1..total) {
+                // The result furthest behind its even share of the games so far.
+                val next = left.indices.filter { left[it] > 0 }.maxBy { share[it] * i - (share[it] - left[it]) * total }
+                left[next]--
+                rating = update(rating, games++, of(d), 1.0 - next * 0.5)
+            }
         }
-        if (games == 0) return START to 0
-        val performance = opponents / games + 400 * net / games
-        return performance.toInt().coerceIn(300, 2400) to games
+        return rating to games
     }
+
+    /**
+     * Corrects a profile that 1.3.0 or the first 1.4.0 started from earlier [records]. They took
+     * the average opponent plus 400 per net win, so losing to a Grandmaster raised a beginner's
+     * rating. The earlier games are seeded again, then the archived ones replayed in order. A
+     * rating that grew only from played games is returned as it is, and so is one whose start
+     * lies [HISTORY] games back: it has long since found its level.
+     */
+    fun reseed(p: Profile, records: Map<Difficulty, Triple<Int, Int, Int>>): Profile {
+        val first = p.history.firstOrNull() ?: return p
+        // Seeding put several games behind one point of history, or began beyond one game's reach.
+        val seeded = p.ratedGames > p.history.size || kotlin.math.abs(first - START) > 40
+        if (!seeded || p.history.size >= HISTORY) return p
+
+        val rated = p.games.filter { it.ratingAfter != null && it.difficulty != null }.reversed()
+        val earlier = records.mapValues { (d, r) ->
+            fun rest(total: Int, outcome: Char) = (total - rated.count { it.difficulty == d && it.outcome == outcome }).coerceAtLeast(0)
+            Triple(rest(r.first, 'W'), rest(r.second, 'L'), rest(r.third, 'D'))
+        }
+        var (rating, games) = seed(earlier)
+        val history = ArrayList<Int>()
+        if (games > 0) history += rating
+        val corrected = HashMap<Long, GameRecord>()
+        for (g in rated) {
+            val next = update(rating, games++, of(g.difficulty!!), score(g.outcome))
+            corrected[g.id] = g.copy(ratingAfter = next, ratingDelta = next - rating)
+            rating = next
+            history += rating
+        }
+        return p.copy(
+            rating = rating,
+            ratedGames = games,
+            peak = max(START, history.maxOrNull() ?: START),
+            history = history,
+            games = p.games.map { corrected[it.id] ?: it },
+        )
+    }
+
+    /** What a result against a bot is worth. */
+    fun score(outcome: Char): Double = when (outcome) { 'W' -> 1.0; 'D' -> 0.5; else -> 0.0 }
 
     /** Which bot the rating resembles: the title the player is playing like. */
     fun title(rating: Int): String = when {
@@ -278,12 +324,11 @@ object ProfileUpdate {
         var history = profile.history
         var delta: Int? = null
         if (record.vsBot && record.difficulty != null && !record.practice) {
-            val score = when (record.outcome) { 'W' -> 1.0; 'D' -> 0.5; else -> 0.0 }
-            val updated = Rating.update(rating, rated, Rating.of(record.difficulty), score)
+            val updated = Rating.update(rating, rated, Rating.of(record.difficulty), Rating.score(record.outcome))
             delta = updated - rating
             rating = updated
             rated++
-            history = (history + rating).takeLast(120)
+            history = (history + rating).takeLast(Rating.HISTORY)
         }
         val stored = record.reading(insight).copy(ratingAfter = if (delta != null) rating else null, ratingDelta = delta)
         val studied = insight.opening?.lessonIds?.any { it in completed } == true

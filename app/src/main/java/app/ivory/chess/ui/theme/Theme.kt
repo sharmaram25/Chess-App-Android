@@ -188,16 +188,19 @@ object IvoryFonts {
     )
 }
 
+/** Cormorant's own digits rise and dip like lowercase letters; these stand level, as a rating should. */
+private const val LINING = "lnum"
+
 /**
  * Display sizes run large because Cormorant's x-height is small; Inter is tightened slightly as it
  * grows and opened up for small capitals.
  */
 private val IvoryTypography = Typography(
-    displayLarge = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 54.sp, lineHeight = 56.sp, letterSpacing = (-0.8).sp),
-    displayMedium = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-0.6).sp),
-    displaySmall = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 38.sp, lineHeight = 42.sp, letterSpacing = (-0.4).sp),
-    headlineMedium = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.3).sp),
-    headlineSmall = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 31.sp, letterSpacing = (-0.2).sp),
+    displayLarge = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 54.sp, lineHeight = 56.sp, letterSpacing = (-0.8).sp, fontFeatureSettings = LINING),
+    displayMedium = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-0.6).sp, fontFeatureSettings = LINING),
+    displaySmall = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 38.sp, lineHeight = 42.sp, letterSpacing = (-0.4).sp, fontFeatureSettings = LINING),
+    headlineMedium = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.3).sp, fontFeatureSettings = LINING),
+    headlineSmall = TextStyle(fontFamily = IvoryFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 31.sp, letterSpacing = (-0.2).sp, fontFeatureSettings = LINING),
     titleLarge = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = (-0.4).sp),
     titleMedium = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = (-0.2).sp),
     titleSmall = TextStyle(fontFamily = IvoryFonts.Text, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = (-0.1).sp),

@@ -2,11 +2,13 @@ package app.ivory.chess.ui.game
 
 import app.ivory.chess.IvoryApplication
 import app.ivory.chess.data.GameMode
+import app.ivory.chess.data.SavedGame
 import app.ivory.chess.data.SideChoice
 import app.ivory.chess.domain.bot.Difficulty
 import app.ivory.chess.domain.engine.Square
 import app.ivory.chess.domain.profile.Achievement
 import app.ivory.chess.domain.profile.GameRecord
+import app.ivory.chess.domain.profile.ProfileCodec
 import app.ivory.chess.domain.profile.Rating
 import app.ivory.chess.testing.FakeDisk
 import app.ivory.chess.ui.profile.ArchiveViewModel
@@ -117,6 +119,36 @@ class FinishedGamesTest {
         vm.play(foolsMate.last())
         assertEquals(Phase.FINISHED, vm.state.value.phase)
         assertEquals(read, vm.state.value.insight)
+    }
+
+    /** The rating an earlier version stored is corrected when the app is updated, once and for good. */
+    @Test
+    fun anUpdateCorrectsAGenerousRating() = onMain {
+        disk.preferences("ivory_settings").edit().putString("record_CASUAL", "1,1,0").putString("record_GRANDMASTER", "0,1,0").apply()
+        val lost = GameRecord(9, true, Difficulty.CASUAL, 0, 'L', "CHECKMATE", foolsMate, null, null, null, null, ratingAfter = 1336, ratingDelta = -39)
+        disk.preferences("ivory_profile").edit()
+            .putInt("version", 1).putInt("rating", 1336).putInt("ratedGames", 3).putInt("peak", 1375)
+            .putString("history", "1375,1336").putString("games", ProfileCodec.encodeGames(listOf(lost))).apply()
+        val corrected = disk.app().profile.profile.value
+        assertEquals(783, corrected.rating)
+        assertEquals(-29, corrected.games.single().ratingDelta)
+        assertEquals(corrected, disk.app().profile.profile.value)
+    }
+
+    /** Finished in the earlier version but not yet rated there: counted once, when the game reopens. */
+    @Test
+    fun anUpdateDoesNotCountAWaitingGameTwice() = onMain {
+        disk.preferences("ivory_settings").edit().putString("record_CASUAL", "1,1,0").apply()
+        disk.preferences("ivory_profile").edit()
+            .putInt("version", 1).putInt("rating", 1050).putInt("ratedGames", 1).putInt("peak", 1050).putString("history", "1050").apply()
+        val app = disk.app()
+        app.games.save(SavedGame(GameMode.BOT, Difficulty.CASUAL, 0, false, foolsMate, -1, startedAt = 77, recorded = true, whiteAtBottom = true))
+        val updated = disk.app()
+        assertEquals(1, updated.profile.profile.value.ratedGames)
+        assertEquals(812, updated.profile.profile.value.rating)
+        GameViewModel(updated)
+        assertEquals(2, updated.profile.profile.value.ratedGames)
+        assertEquals(783, updated.profile.profile.value.rating)
     }
 
     /** The app is closed on the result card; reopened, the game is there and counted once. */

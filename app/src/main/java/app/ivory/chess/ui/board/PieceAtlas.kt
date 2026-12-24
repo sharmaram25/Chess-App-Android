@@ -62,6 +62,20 @@ object PieceAtlas {
     }
 
     /**
+     * How far to raise each piece, as a fraction of its square, so that it stands in the middle.
+     * The set is sculpted on one floor line near the bottom of the box: only the king fills it,
+     * and a pawn left there sits at the foot of its square with half of it empty above.
+     */
+    fun centring(type: Int): Float = when (type) {
+        Piece.PAWN -> 0.150f
+        Piece.ROOK -> 0.098f
+        Piece.KNIGHT -> 0.090f
+        Piece.BISHOP -> 0.070f
+        Piece.QUEEN -> 0.035f
+        else -> 0f
+    }
+
+    /**
      * The image to draw [piece] of [set] at about [px] pixels square, or null if nothing is
      * ready yet. While a newly chosen set is being sculpted, another set stands in for it.
      */

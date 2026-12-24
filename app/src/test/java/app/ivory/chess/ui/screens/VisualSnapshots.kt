@@ -164,7 +164,7 @@ class VisualSnapshots {
             summary = summary,
             showSummary = summary != null,
             title = if (mode == GameMode.BOT) "vs ${settings.difficulty.label}" else "Pass & Play",
-            subtitle = "Move ${(g.plyCount + 2) / 2}",
+            subtitle = (if (mode == GameMode.BOT) "You play ${Piece.colorName(bottomColor).lowercase()} · move " else "Move ") + (g.plyCount + 2) / 2,
         )
     }
 
@@ -413,6 +413,29 @@ class VisualSnapshots {
         val g = gameState(game(*italian), homeSettings)
         paparazzi.snapshot {
             Themed(true) { HomeScreen(homeSettings, g, 7, LessonLibrary.lessons.size, {}, {}, {}, {}, {}, {}, profile = profileUi) }
+        }
+    }
+
+    /** A new player on a narrow phone with slightly larger type: a rating still settling, a lost game. */
+    @Test
+    fun homeNarrowProvisional() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(screenWidth = 1080, screenHeight = 3600, xdpi = 480, ydpi = 480, density = com.android.resources.Density.XXHIGH, fontScale = 1.1f))
+        val s = homeSettings.copy(difficulty = Difficulty.CASUAL, records = mapOf(Difficulty.CASUAL to Record(1, 2, 0)))
+        val g = reviewState(opera.size, s, showSummary = false).copy(viewPly = opera.size)
+        val new = ProfilePresenter.present(sampleProfile.copy(rating = 783, ratedGames = 3, history = listOf(812, 783), streak = 0), sampleCompleted)
+        paparazzi.snapshot {
+            Themed(true) { HomeScreen(s, g, 2, LessonLibrary.lessons.size, {}, {}, {}, {}, {}, {}, nextLesson = "How the pieces move", profile = new) }
+        }
+    }
+
+    /** The whole page, top to bottom, in the light theme. */
+    @Test
+    fun homeFullLight() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.PIXEL_6.copy(screenHeight = 3400))
+        val s = homeSettings.copy(boardThemeId = "walnut")
+        val g = gameState(game(*italian.dropLast(1).toTypedArray()), s)
+        paparazzi.snapshot {
+            Themed(false) { HomeScreen(s, g, 7, LessonLibrary.lessons.size, {}, {}, {}, {}, {}, {}, nextLesson = "The value of the pieces", profile = profileUi) }
         }
     }
 

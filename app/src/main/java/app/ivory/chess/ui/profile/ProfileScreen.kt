@@ -143,7 +143,7 @@ private fun RatingCard(state: ProfileUi, modifier: Modifier) {
     ) {
         Text("IVORY RATING", style = MaterialTheme.typography.labelSmall, color = colors.accent)
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("${state.rating}", style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"), color = colors.textPrimary)
+            Text("${state.rating}", style = MaterialTheme.typography.displayMedium, color = colors.textPrimary)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.padding(bottom = 8.dp)) {
                 Text("Plays like a ${state.title}", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)

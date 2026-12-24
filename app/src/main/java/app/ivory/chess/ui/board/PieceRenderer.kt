@@ -24,7 +24,9 @@ import kotlin.math.roundToInt
  * @param lift 0 = resting on the board, 1 = fully picked up (the shadow drops away and softens).
  * @param shadow whether to draw the contact shadow (off for tiny HUD glyphs).
  * @param fit crop to the piece's own outline and fill [extent] with it, for icons; otherwise the
- *   piece stands in its square at its true height, a pawn well below a king.
+ *   piece keeps its true height, a pawn well below a king.
+ * @param centred stand in the middle of the square, as on a board; otherwise on the common floor
+ *   line, for pieces shown side by side or on a ground of their own.
  */
 internal fun DrawScope.drawPiece(
     piece: Int,
@@ -36,6 +38,7 @@ internal fun DrawScope.drawPiece(
     set: PieceSet = PieceAtlas.set,
     /** How far below the piece its shadow falls, in pixels, while the piece is carried. */
     groundOffset: Float = 0f,
+    centred: Boolean = true,
 ) {
     if (fit) {
         drawFitted(piece, alpha, extent, set)
@@ -44,7 +47,7 @@ internal fun DrawScope.drawPiece(
     val s = extent.minDimension
     if (s < 1f) return
     val dx = (extent.width - s) / 2f
-    val dy = (extent.height - s) / 2f
+    val dy = (extent.height - s) / 2f - if (centred) PieceAtlas.centring(Piece.type(piece)) * s else 0f
     // Reading the revision makes this draw again when a newly sculpted piece arrives.
     PieceAtlas.revision.intValue
     val px = s.roundToInt()
@@ -147,6 +150,8 @@ fun PieceGlyph(
     fit: Boolean = false,
     /** A set to draw in; null follows the player's choice. */
     set: PieceSet? = null,
+    /** Stand in the middle of the space, as on a square, instead of on the common floor line. */
+    centred: Boolean = false,
 ) {
-    Canvas(modifier) { drawPiece(piece, shadow = shadow, alpha = alpha, fit = fit, set = set ?: PieceAtlas.set) }
+    Canvas(modifier) { drawPiece(piece, shadow = shadow, alpha = alpha, fit = fit, set = set ?: PieceAtlas.set, centred = centred) }
 }

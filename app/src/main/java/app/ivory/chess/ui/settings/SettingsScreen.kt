@@ -218,10 +218,10 @@ private fun PieceSetSwatch(set: PieceSet, board: BoardTheme, selected: Boolean, 
         ) {
             // Each colour on the square that shows it best, in the chosen board's colours.
             Box(Modifier.weight(1f).fillMaxHeight().background(board.dark).padding(vertical = 6.dp)) {
-                PieceGlyph(Piece.of(Piece.WHITE, Piece.KNIGHT), Modifier.fillMaxSize(), shadow = true, set = set)
+                PieceGlyph(Piece.of(Piece.WHITE, Piece.KNIGHT), Modifier.fillMaxSize(), shadow = true, set = set, centred = true)
             }
             Box(Modifier.weight(1f).fillMaxHeight().background(board.light).padding(vertical = 6.dp)) {
-                PieceGlyph(Piece.of(Piece.BLACK, Piece.KNIGHT), Modifier.fillMaxSize(), shadow = true, set = set)
+                PieceGlyph(Piece.of(Piece.BLACK, Piece.KNIGHT), Modifier.fillMaxSize(), shadow = true, set = set, centred = true)
             }
         }
         Spacer(Modifier.height(6.dp))

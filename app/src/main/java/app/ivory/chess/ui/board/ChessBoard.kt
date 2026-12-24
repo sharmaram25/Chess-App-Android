@@ -859,7 +859,7 @@ private fun PieceView(
                 .fillMaxSize()
                 .graphicsLayer {
                     // A checkmated king topples over its base; a landing piece settles onto it.
-                    transformOrigin = TransformOrigin(0.5f, 0.86f)
+                    transformOrigin = TransformOrigin(0.5f, 0.86f - PieceAtlas.centring(Piece.type(piece.piece)))
                     rotationZ = -82f * topple.value
                     val l = landing.value
                     scaleX = 1f + 0.012f * l
@@ -883,7 +883,7 @@ private fun PieceView(
                     )
                 }
                 val swell = 1f + 0.1f * glow
-                scale(swell, pivot = Offset(size.width / 2f, size.height * 0.86f)) {
+                scale(swell, pivot = Offset(size.width / 2f, size.height * (0.86f - PieceAtlas.centring(Piece.type(piece.piece))))) {
                     drawPiece(look.before, lift = carried, groundOffset = ground, alpha = 1f - m)
                     drawPiece(piece.piece, lift = carried, groundOffset = ground, alpha = m, shadow = false)
                 }
@@ -1178,7 +1178,7 @@ private fun PromotionOverlay(
                         .clickable { onPick(type) }
                         .padding(3.dp),
                 ) {
-                    PieceGlyph(Piece.of(req.color, type), Modifier.fillMaxSize(), shadow = true)
+                    PieceGlyph(Piece.of(req.color, type), Modifier.fillMaxSize(), shadow = true, centred = true)
                 }
             }
         }

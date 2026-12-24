@@ -115,8 +115,8 @@ match at 40 ms a move it scored 66.7% against the 1.2.0 engine, about **+120 Elo
 - **27 achievements**, from a first win to a smothered mate, and a daily streak
 - **Every game kept**: open any of your last 60 games to review it again, with its highlights
 
-Updating from an earlier version keeps everything: your rating is seeded from the record you
-already have, and your finished lessons, records and saved game carry over.
+Updating from an earlier version keeps everything: your rating starts by replaying the results
+you already have, and your finished lessons, records and saved game carry over.
 
 ### What the app noticed
 

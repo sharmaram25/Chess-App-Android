@@ -1,6 +1,8 @@
 package app.ivory.chess.ui.board.sculpt
 
 import app.ivory.chess.domain.engine.Piece
+import app.ivory.chess.ui.board.PieceAtlas
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -48,6 +50,18 @@ class StauntonSetTest {
             assertTrue("type $t is too sparse: $opaque", opaque > size * size / 14)
         }
         writeSheet(rendered)
+    }
+
+    /** On a board every piece stands in the middle of its square: as much room above as below. */
+    @Test
+    fun piecesStandInTheMiddleOfTheirSquares() {
+        for (t in types) {
+            val b = bounds(StauntonSet.render(t, size).first, size)
+            val above = b[1] / size.toFloat() - PieceAtlas.centring(t)
+            val below = 1f - (b[3] + 1) / size.toFloat() + PieceAtlas.centring(t)
+            assertEquals("type $t, above and below", above, below, 0.02f)
+            assertEquals("type $t, left and right", b[0].toFloat(), size - 1f - b[2], size * 0.03f)
+        }
     }
 
     /** The README's hero image: the ebony set behind the ivory set, on obsidian. */

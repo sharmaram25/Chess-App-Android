@@ -42,7 +42,42 @@ class ProfileTest {
         assertEquals(Rating.START to 0, Rating.seed(emptyMap()))
         val (rating, games) = Rating.seed(mapOf(Difficulty.CLUB to Triple(6, 2, 2)))
         assertEquals(10, games)
-        assertEquals(1000 + 400 * 4 / 10, rating)
+        // Won more than lost against the Club Player: on the way up from the start, not past them.
+        assertTrue("$rating", rating in Rating.START + 60..1000)
+        // Losing never helps, least of all to a Grandmaster.
+        val novice = Rating.seed(mapOf(Difficulty.CASUAL to Triple(1, 0, 0))).first
+        val both = Rating.seed(mapOf(Difficulty.CASUAL to Triple(1, 0, 0), Difficulty.GRANDMASTER to Triple(0, 1, 0))).first
+        assertTrue(both <= novice)
+        assertTrue(Rating.seed(mapOf(Difficulty.CASUAL to Triple(0, 3, 0))).first < Rating.START)
+    }
+
+    /** One win over the Novice and a loss to the Grandmaster once began at 1375; a loss made it 1336. */
+    @Test
+    fun aGenerousStartIsWorkedOutAgain() {
+        val lost = record(9, 'L', Difficulty.CASUAL).copy(ratingAfter = 1336, ratingDelta = -39)
+        val friendly = record(8, 'W').copy(vsBot = false, difficulty = null)
+        val before = Profile(rating = 1336, ratedGames = 3, peak = 1375, history = listOf(1375, 1336), games = listOf(lost, friendly), streak = 2, achievements = mapOf("FIRST_WIN" to 1L))
+        val records = mapOf(Difficulty.CASUAL to Triple(1, 1, 0), Difficulty.GRANDMASTER to Triple(0, 1, 0))
+        val after = Rating.reseed(before, records)
+        assertEquals(783, after.rating)
+        assertEquals(812, after.peak)
+        assertEquals(3, after.ratedGames)
+        assertEquals(listOf(812, 783), after.history)
+        assertEquals(783 to -29, after.games[0].ratingAfter to after.games[0].ratingDelta)
+        // Everything else is the player's own and stays.
+        assertEquals(friendly, after.games[1])
+        assertEquals(before.copy(rating = 0, peak = 0, history = emptyList(), games = emptyList()), after.copy(rating = 0, peak = 0, history = emptyList(), games = emptyList()))
+    }
+
+    /** A rating that came only from played games was never wrong. */
+    @Test
+    fun anEarnedRatingIsNotTouched() {
+        var p = Profile()
+        for (i in 1L..6L) p = ProfileUpdate.afterGame(p, record(i, if (i % 3 == 0L) 'L' else 'W', Difficulty.GRANDMASTER), quiet, emptySet(), lessons.size, null, null, i, i).first
+        assertEquals(p, Rating.reseed(p, mapOf(Difficulty.GRANDMASTER to Triple(4, 2, 0))))
+        assertEquals(Profile(), Rating.reseed(Profile(), emptyMap()))
+        val settled = Profile(rating = 1500, ratedGames = 140, history = List(Rating.HISTORY) { 1500 })
+        assertEquals(settled, Rating.reseed(settled, mapOf(Difficulty.CLUB to Triple(100, 40, 0))))
     }
 
     @Test

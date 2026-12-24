@@ -753,7 +753,7 @@ fun TitleLadder(selected: Difficulty, theme: BoardTheme, onSelect: (Difficulty) 
                                     translationY = -headroom.toPx() * 0.75f * lift
                                     alpha = 0.55f + 0.45f * lift
                                 },
-                        ) { drawPiece(Piece.of(Piece.WHITE, tier.pieceType), lift = lift * 0.8f) }
+                        ) { drawPiece(Piece.of(Piece.WHITE, tier.pieceType), lift = lift * 0.8f, centred = false) }
                     }
                 }
             }
